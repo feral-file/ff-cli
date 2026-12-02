@@ -10,6 +10,7 @@ import * as logger from '../logger';
 import type { ControllerRecord } from './control/controller-store';
 import { type SecureTransportDeps, runSecureCommand } from './control/secure-transport';
 import { describeControlCode } from './control/control-errors';
+import { type DeviceCapabilities, readCapabilities } from './control/cast-request';
 
 type FetchFunction = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -43,6 +44,8 @@ interface FF1VersionProbe {
   version?: string;
   /** Set when the device refused the probe with an authorization answer. */
   refusal?: { error: string; details?: string };
+  /** What a VERIFIED (secure) status advertised; never set from plaintext. */
+  capabilities?: DeviceCapabilities;
 }
 
 export interface FF1CompatibilityResult {
@@ -50,6 +53,12 @@ export interface FF1CompatibilityResult {
   error?: string;
   details?: string;
   version?: string;
+  /**
+   * The cast forms and limits a verified status advertised
+   * (feral-file#3597). Undefined when no verified status was read: the
+   * plaintext probe, or a secure probe that did not get a reply.
+   */
+  capabilities?: DeviceCapabilities;
 }
 
 const FF1_COMMAND_POLICIES: Record<FF1Command, FF1CommandPolicy> = {
@@ -150,7 +159,10 @@ export async function assertFF1CommandCompatibility(
   if (versionResult?.refusal) {
     return { compatible: false, ...versionResult.refusal };
   }
-  return resolveCompatibility(device, command, policy, versionResult);
+  const result = resolveCompatibility(device, command, policy, versionResult);
+  return versionResult?.capabilities
+    ? { ...result, capabilities: versionResult.capabilities }
+    : result;
 }
 
 /**
@@ -349,13 +361,15 @@ async function detectFF1VersionSecurely(
     return null;
   }
   // res is the handler's existing body; accept both the bare status object
-  // and the `{message:{…}}` wrapper the plaintext LAN reply uses.
+  // and the `{message:{…}}` wrapper the plaintext LAN reply uses. The reply
+  // is verified, so its control block may steer the cast (cast-request.ts).
   const res = result.response as {
     installedVersion?: unknown;
     message?: { installedVersion?: unknown };
   };
   const version = res?.installedVersion ?? res?.message?.installedVersion;
-  return typeof version === 'string' && version ? { version } : null;
+  const capabilities = readCapabilities(result.response);
+  return typeof version === 'string' && version ? { version, capabilities } : { capabilities };
 }
 
 /**

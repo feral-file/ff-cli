@@ -75,6 +75,7 @@ import {
   unverifiedReplyFailure,
 } from './control-errors';
 import { thumbprint } from './jwk';
+import { LAN_CONNECT_TIMEOUT_MS, type LanProbe } from './lan-probe';
 
 const RETRY_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 750;
@@ -110,14 +111,24 @@ export interface SecureTransportDeps {
   v2TimeoutMs?: number;
   /** Creates the relay v2 client; tests drive replies through a fake. */
   relayClientFn?: (endpoint: string, channelId: string) => V2Client;
+  /**
+   * Checks, before the LAN attempts, that the FF1's LAN address accepts a
+   * connection within LAN_CONNECT_TIMEOUT_MS (lan-probe.ts). Absent means no
+   * check: the composition roots that own production defaults (ff1-device)
+   * set it, and tests that fake the LAN through fetchFn leave it out.
+   */
+  lanProbeFn?: LanProbe;
 }
 
 /** V2Client is the part of RelayClient that sendViaV2 uses. */
 export type V2Client = Pick<RelayClient, 'requestPrepared' | 'close'>;
 
-type ResolvedDeps = Required<Omit<SecureTransportDeps, 'controllerStore' | 'v2TimeoutMs'>> & {
+type ResolvedDeps = Required<
+  Omit<SecureTransportDeps, 'controllerStore' | 'v2TimeoutMs' | 'lanProbeFn'>
+> & {
   controllerStore: ControllerStoreOptions;
   v2TimeoutMs?: number;
+  lanProbeFn?: LanProbe;
 };
 
 /** SecureRequest describes one logical command; attempts are sealed from it. */
@@ -181,6 +192,7 @@ function resolveDeps(deps: SecureTransportDeps): ResolvedDeps {
     nowFn: deps.nowFn ?? (() => Math.floor(Date.now() / 1000)),
     controllerStore: deps.controllerStore ?? {},
     v2TimeoutMs: deps.v2TimeoutMs,
+    lanProbeFn: deps.lanProbeFn,
     relayClientFn:
       deps.relayClientFn ?? ((endpoint, channelId) => new RelayClient(endpoint, channelId)),
   };
@@ -485,6 +497,23 @@ async function sendOnce(
       return viaTopic;
     }
   }
+  const heldFlags = {
+    topicTried: heldTopic !== null,
+    heldTopicUnknown: held === UNKNOWN_HELD_TOPIC,
+  };
+  // An FF1 that does not accept a connection within the bound is treated as
+  // unreachable before anything is sealed or sent, so the relay is tried in
+  // seconds instead of after every LAN attempt's own connect timeout
+  // (lan-probe.ts). Nothing left this machine, so the fallback is safe.
+  if (deps.lanProbeFn && !(await deps.lanProbeFn(request.device.host))) {
+    return fallbackOrUnreachable(
+      request,
+      record,
+      deps,
+      new Error(`no connection within ${LAN_CONNECT_TIMEOUT_MS} ms`),
+      heldFlags
+    );
+  }
   const attempts = request.retry ? RETRY_ATTEMPTS : 1;
   let last: SecureOutcome | undefined;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -513,10 +542,7 @@ async function sendOnce(
         await deps.waitFn(RETRY_BASE_DELAY_MS * attempt);
         continue;
       }
-      return fallbackOrUnreachable(request, record, deps, error as Error, {
-        topicTried: heldTopic !== null,
-        heldTopicUnknown: held === UNKNOWN_HELD_TOPIC,
-      });
+      return fallbackOrUnreachable(request, record, deps, error as Error, heldFlags);
     }
     const retryable = result.kind === 'retryable' || retryableReply(result);
     if (!retryable) {

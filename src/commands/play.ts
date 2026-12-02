@@ -283,6 +283,8 @@ async function castResolved(
     skipVerify: options.skipVerify,
     requireSignature: resolved.kind === 'media',
     signingKey: privateKey,
+    sourceUrl:
+      resolved.kind === 'playlist' && resolved.sourceType === 'url' ? resolved.source : undefined,
   });
 
   if (!result.success) {

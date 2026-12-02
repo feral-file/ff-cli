@@ -133,13 +133,13 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
   - By default it waits until every item is held, printing one line per item (title, state, bytes, and whether coverage is complete), then a summary
   - When it waits (the default), it exits 0 only when every item is `ready` with complete coverage, and 1 when any item failed, is held incompletely, was not queued by the device, or was still downloading at the timeout; the message counts each. With `--no-wait` it prints the queued count and exits 0 once the device has queued the playlist: that exit 0 says nothing about what is held
   - Options: `-d, --device <name>`, `--no-wait` (queue and exit), `--timeout <seconds>` (default 180)
-  - `download --displayed [--index <n>]` keeps the work the FF1 is displaying, with no playlist file. This includes a work another phone or the default playlist put there. It reads the FF1's list (`checkStatus`), names the work on screen (or the one at `--index`, zero-based) by its position and DP-1 id, and waits for it like a file download. A work with no id is refused, because without one the FF1 cannot confirm the display did not change in between. So is an inline `data:` work. It needs FF OS with the `displayed` selector (ffos-user#483); an older FF OS answers that it is too old
+  - `download --displayed [--index <n>]` keeps the work the FF1 is displaying, with no playlist file. This includes a work another phone or the default playlist put there. It reads the FF1's list (`checkStatus`), names the work on screen (or the one at `--index`, zero-based) by its position and DP-1 id, and waits for it like a file download. A work with no id is refused, because without one the FF1 cannot confirm the display did not change in between. So is an inline `data:` work. It reads the work from the summary form an FF1 sends for a list too large for one status reply (`getPlaylistItems`) the same way. It needs FF OS with the `displayed` selector (ffos-user#483); an older FF OS answers that it is too old
   - Runs over the local network only. With secure control a controller ("Can display") grant is enough. A device with offline display turned off answers that it cannot keep works
 - `find <input>` – Resolve a marketplace URL, raw `chain:contract:tokenId`, or wallet address into a DP-1 playlist ready to display
   - Sources: Art Blocks, Objkt, fxhash, OpenSea, SuperRare, Feral File, Neort, Verse, raw on-chain coordinates, and wallet addresses
   - OpenSea forms: `/assets/ethereum/{contract}/{tokenId}`, `/item/ethereum/{contract}/{tokenId}`, and `/collection/{slug}` (Ethereum collections, resolved by the source resolver)
   - Verse forms: `/items/ethereum/{contract}/{tokenId}` and `/series/{slug}`
-  - Options: `-o, --output <path>`, `-l, --limit <n>`, `--display`, `--no-display` (never cast; combine with `-y` to build and save without displaying; `-p`, `--play` and `--no-play` still work for existing scripts), `-d, --device <name>`, `--publish`, `-s, --server <index>`, `-y, --yes` (skip prompts; without `-o` or `--publish` it displays the playlist on a device, so add `--no-display` to skip casting), `--skip-verify`
+  - Options: `-o, --output <path>`, `-l, --limit <n>` (default 1024 tokens, up to 10000), `--display`, `--no-display` (never cast; combine with `-y` to build and save without displaying; `-p`, `--play` and `--no-play` still work for existing scripts), `-d, --device <name>`, `--publish`, `-s, --server <index>`, `-y, --yes` (skip prompts; without `-o` or `--publish` it displays the playlist on a device, so add `--no-display` to skip casting), `--skip-verify`
   - Links, coordinates, series, and artist addresses are resolved by Feral File's source resolver, which reads Raster and the marketplaces; Neort links are read from Neort directly. A token builds its whole series when it belongs to one of distinct works; editions of one work build one item.
   - A wallet address picks one work by the artist or lists holdings when Raster finds no artist. Use `build` with `query_address` to query holdings directly.
   - When the source resolver refuses or cannot be reached, `find` continues without it: one token instead of the whole series, and a wallet's holdings instead of an artist's works (see the Source resolver section of CONFIGURATION.md).
@@ -290,6 +290,13 @@ npm run dev -- display playlist.json -d "Living Room Display"
 # a clear version message before any cast request is sent.
 # It also retries transient local-network errors (for example intermittent
 # mDNS/Wi-Fi resolver failures) with a short backoff before returning a final error.
+# On a paired FF1 whose LAN address does not accept a connection within 3 seconds,
+# the cast goes through the relay instead of waiting on each LAN attempt.
+#
+# Large playlists: a paired FF1 says which forms it accepts and how large a
+# playlist it plays. ff-cli compresses the playlist when the FF1 accepts that,
+# sends a hosted playlist by URL when it is too large to send inline, and stops
+# with a "too large" message when the playlist is over what that FF1 plays.
 
 # Display a hosted DP-1 playlist
 npm run dev -- display "https://cdn.example.com/playlist.json"
@@ -597,7 +604,7 @@ Setup preserves existing devices when adding new ones. See selection rules and e
 
 ## Constraints
 
-- Per-requirement caps: `build_playlist` up to 20 with `tokenIds` (100 without), `query_address` up to 100 when `quantity` is a number (omitted or `"all"` takes the whole wallet), `fetch_feed` up to 20. Requirements add up; there is no total cap beyond DP-1's 1024 items
+- Per-requirement caps: `build_playlist` up to 20 with `tokenIds` (100 without), `query_address` up to 100 when `quantity` is a number (omitted or `"all"` takes the whole wallet), `fetch_feed` up to 20. Requirements add up; there is no total cap (DP-1 sets none; displaying checks the FF1's own limit)
 - Per-source caps enforced in utilities
 - Per-item timing: when no duration is given, video/audio items carry **no** `duration` and `display.loop: false`, so the player advances at end-of-stream (DP-1 §4.1) — the media plays its natural length. Static items use `defaultDuration` (10s unless configured). An explicit duration always wins.
 
