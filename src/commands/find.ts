@@ -43,12 +43,17 @@ interface FindOptions {
 }
 
 /**
- * Maximum item count for a single DP-1 playlist (v1.1 spec). Build paths
- * that exceed this would silently produce a playlist that `validateDP1Playlist`
- * rejects — so cap implicitly here and surface an actionable warning, and
- * reject explicit `--limit > MAX` outright.
+ * DEFAULT_MAX_ITEMS caps a series or wallet build when no --limit is given,
+ * so a default build stays quick; the run says so and names --limit.
+ *
+ * MAX_PLAYLIST_ITEMS is the most an explicit --limit may ask for. DP-1 puts
+ * no cap on `items` (neither dp1-go nor dp1-js has one); 10,000 is the FF1's
+ * large-playlist target (feral-file/feral-file#3597). Displaying checks the
+ * FF1's own advertised limit (`control.limits`) and says when a playlist is
+ * larger than that FF1 plays.
  */
-const DP1_MAX_ITEMS = 1024;
+const DEFAULT_MAX_ITEMS = 1024;
+const MAX_PLAYLIST_ITEMS = 10_000;
 
 type PostBuildAction = 'play' | 'publish' | 'skip';
 
@@ -89,7 +94,10 @@ export const findCommand = new Command('find')
     'URL (Objkt / fxhash / Art Blocks / OpenSea / SuperRare / Feral File / Neort / Verse / Raster), `ethereum:{contract}:{tokenId}`, `tezos:{contract}:{tokenId}`, or a wallet address (looks up the artist, then wallet holdings if no artist claims it)'
   )
   .option('-o, --output <path>', 'Save the playlist to this file (default: ./<slug>.json)')
-  .option('-l, --limit <n>', 'Max tokens to include from a series or wallet (up to 1024)')
+  .option(
+    '-l, --limit <n>',
+    'Max tokens to include from a series or wallet (default 1024, up to 10000)'
+  )
   .option('--display', 'Display the playlist on an FF1 device after building')
   .option(
     '--no-display',
@@ -236,11 +244,10 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
   describeTarget(target);
 
   const userLimit = parseLimitOption(options.limit);
-  // Implicit cap: no --limit + series > 1024 → cap to DP-1 max with a
-  // clear warning. Explicit `--limit > 1024` was already rejected by
-  // parseLimitOption, so reaching here means either capped-by-default or
-  // the user picked a value within spec.
-  const limit = Math.min(userLimit, DP1_MAX_ITEMS);
+  // Implicit cap: no --limit + series > DEFAULT_MAX_ITEMS → cap with a
+  // clear note. An explicit `--limit > MAX_PLAYLIST_ITEMS` was already
+  // rejected by parseLimitOption.
+  const limit = effectiveLimit(userLimit);
 
   // Tokens are enumerated first (up to the effective limit) so the prompt
   // can name the real count. `hasMore` means the source continues past it.
@@ -262,8 +269,8 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
   if (userLimit === Number.POSITIVE_INFINITY && hasMore) {
     console.log(
       chalk.yellow(
-        `Series has more than ${DP1_MAX_ITEMS} tokens; DP-1 caps playlists at ${DP1_MAX_ITEMS}. ` +
-          `Building with the first ${DP1_MAX_ITEMS} — pass \`--limit N\` (≤ ${DP1_MAX_ITEMS}) for fewer.`
+        `Series has more than ${DEFAULT_MAX_ITEMS} tokens. ` +
+          `Building with the first ${DEFAULT_MAX_ITEMS} — pass \`--limit N\` (up to ${MAX_PLAYLIST_ITEMS}) for a different count.`
       )
     );
     console.log();
@@ -361,10 +368,18 @@ async function saveFindPlaylist(
 
 /**
  * effectiveLimitFromOption returns the effective token cap for a wallet
- * listing: the caller's --limit, never above the DP-1 maximum.
+ * listing: the caller's --limit, or DEFAULT_MAX_ITEMS without one.
  */
 function effectiveLimitFromOption(limitStr: string | undefined): number {
-  return Math.min(parseLimitOption(limitStr), DP1_MAX_ITEMS);
+  return effectiveLimit(parseLimitOption(limitStr));
+}
+
+/**
+ * effectiveLimit turns a parsed --limit (infinity when absent) into the
+ * build cap: the caller's value, or DEFAULT_MAX_ITEMS without one.
+ */
+function effectiveLimit(userLimit: number): number {
+  return userLimit === Number.POSITIVE_INFINITY ? DEFAULT_MAX_ITEMS : userLimit;
 }
 
 /**
@@ -422,9 +437,9 @@ export function parseLimitOption(limitStr: string | undefined): number {
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
     throw new Error(`Invalid --limit value: ${limitStr} (expected a positive integer)`);
   }
-  if (n > DP1_MAX_ITEMS) {
+  if (n > MAX_PLAYLIST_ITEMS) {
     throw new Error(
-      `Invalid --limit value: ${n} exceeds DP-1 playlist max of ${DP1_MAX_ITEMS} items.`
+      `Invalid --limit value: ${n} exceeds the playlist maximum of ${MAX_PLAYLIST_ITEMS} items.`
     );
   }
   return n;

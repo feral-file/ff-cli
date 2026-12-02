@@ -42,6 +42,13 @@ export interface CastPlaylistOptions {
   requireSignature?: boolean;
   /** Ed25519 key (base64 or hex) used when `requireSignature` is set. */
   signingKey?: string | null;
+  /**
+   * The http(s) URL the playlist was loaded from. A playlist too large to
+   * send inline is then sent by URL and the FF1 fetches it (feral-file#3597).
+   * Dropped when this call signs the playlist: the URL would serve the
+   * unsigned document, not the one verified here.
+   */
+  sourceUrl?: string;
 }
 
 export interface CastPlaylistResult {
@@ -134,6 +141,7 @@ export async function castPlaylist(
   const sendResult = await sendPlaylistToDevice({
     playlist: current,
     deviceName: options.deviceName,
+    sourceUrl: signed ? undefined : options.sourceUrl,
   });
 
   if (sendResult.success) {

@@ -201,6 +201,8 @@ interface DeviceFailure {
   details?: string;
   /** True when the device said the same request may succeed later. */
   retryable: boolean;
+  /** The device's own error code, when its body named one as a string. */
+  code?: string;
 }
 
 type DeviceAnswer = { body: Record<string, unknown> } | { failure: DeviceFailure };
@@ -389,30 +391,11 @@ export async function downloadDisplayed(
         status.failure.details
       );
     }
-    const items = Array.isArray(status.body.items) ? (status.body.items as unknown[]) : undefined;
-    const index = params.index ?? numberField(status.body.index);
-    if (!items || items.length === 0 || index === undefined) {
-      return fail(`${target.label} is not displaying a playlist.`);
+    const displayed = await displayedWork(target, status.body, params.index);
+    if ('error' in displayed) {
+      return fail(displayed.error, displayed.details);
     }
-    if (!Number.isInteger(index) || index < 0 || index >= items.length) {
-      return fail(
-        `${target.label} shows ${items.length} works; there is no work at --index ${index}.`
-      );
-    }
-    const work = items[index];
-    const title = itemLabel(work, index);
-    // The device refuses an item it has no source for in the same words as a
-    // changed display; catching it here keeps "run it again" honest.
-    if (!sourceOf(work)) {
-      return fail(`${title} has no source on ${target.label}, so there is nothing to keep.`);
-    }
-    const id = (work as { id?: unknown } | null)?.id;
-    if (typeof id !== 'string' || !id) {
-      return fail(
-        `${title} has no id, so the FF1 cannot confirm it is still the work on screen.`,
-        'Save the playlist to a file and run "ff-cli download <file>" instead.'
-      );
-    }
+    const { index, id, title } = displayed;
 
     const kept = await sendDeviceCommand(target, 'downloadPlaylistItem', {
       displayed: { index, id },
@@ -437,6 +420,141 @@ export async function downloadDisplayed(
   } catch (error) {
     return { success: false, waited: false, error: redactUrls((error as Error).message) };
   }
+}
+
+/** DisplayedWork is the work `--displayed` names, or why it cannot. */
+type DisplayedWork =
+  | { index: number; id: string; title: string }
+  | { error: string; details?: string };
+
+/**
+ * displayedWork finds the work at `requested` (default: the one on screen)
+ * in a checkStatus body, in either form the FF1 answers with
+ * (ff1-control-v1 §9.1, feral-file/feral-file#3597 step 2):
+ *
+ * - full form: `items` with their sources, as before;
+ * - summary form: no `items`, a `playlistSummary` and the `currentItem`.
+ *   The FF1 sends it, opted in or not, when the full reply would not fit one
+ *   sealed message, so a large playlist arrives this way. The work on screen
+ *   is `currentItem`; any other position is read with one
+ *   `getPlaylistItems` page keyed by `itemsDigest`.
+ *
+ * Summary entries carry no source (the FF1 blanks it), so only the id is
+ * required there; the FF1 checks it against the position either way.
+ *
+ * @param target - Resolved device
+ * @param body - The checkStatus body
+ * @param requested - The --index value, if any
+ * @returns The work's position, id and label, or a failure
+ */
+async function displayedWork(
+  target: DeviceTarget,
+  body: Record<string, unknown>,
+  requested: number | undefined
+): Promise<DisplayedWork> {
+  const index = requested ?? numberField(body.index);
+  if (Array.isArray(body.items)) {
+    return workFromItems(body.items as unknown[], index, target.label);
+  }
+  const summary = body.playlistSummary as
+    | { itemCount?: unknown; itemsDigest?: unknown }
+    | null
+    | undefined;
+  const count = numberField(summary?.itemCount);
+  if (!summary || !count || index === undefined) {
+    return { error: `${target.label} is not displaying a playlist.` };
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= count) {
+    return { error: `${target.label} shows ${count} works; there is no work at --index ${index}.` };
+  }
+  const work =
+    index === numberField(body.index) && body.currentItem
+      ? body.currentItem
+      : await summaryPageItem(target, summary.itemsDigest, index);
+  if (work && typeof work === 'object' && 'error' in work) {
+    return work as { error: string; details?: string };
+  }
+  return identify(work, index);
+}
+
+/**
+ * workFromItems picks the work from a full-form list, which carries sources.
+ *
+ * @param items - The list
+ * @param index - Requested position
+ * @param label - Device name
+ * @returns The work, or a failure
+ */
+function workFromItems(items: unknown[], index: number | undefined, label: string): DisplayedWork {
+  if (items.length === 0 || index === undefined) {
+    return { error: `${label} is not displaying a playlist.` };
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= items.length) {
+    return { error: `${label} shows ${items.length} works; there is no work at --index ${index}.` };
+  }
+  const work = items[index];
+  // The device refuses an item it has no source for in the same words as a
+  // changed display; catching it here keeps "run it again" honest.
+  if (!sourceOf(work)) {
+    return {
+      error: `${itemLabel(work, index)} has no source on ${label}, so there is nothing to keep.`,
+    };
+  }
+  return identify(work, index);
+}
+
+/**
+ * summaryPageItem reads one item of a summary-form list with
+ * `getPlaylistItems` (§9.1). A `stale_playlist` answer means the display
+ * changed since the status was read.
+ *
+ * @param target - Resolved device
+ * @param itemsDigest - The list's digest from playlistSummary
+ * @param index - Position to read
+ * @returns The item, or a failure
+ */
+async function summaryPageItem(
+  target: DeviceTarget,
+  itemsDigest: unknown,
+  index: number
+): Promise<unknown> {
+  if (typeof itemsDigest !== 'string' || !itemsDigest) {
+    return { error: `${target.label} did not say which list it is displaying.` };
+  }
+  const page = await sendDeviceCommand(target, 'getPlaylistItems', {
+    itemsDigest,
+    offset: index,
+    limit: 1,
+  });
+  if ('failure' in page) {
+    if (page.failure.code === 'stale_playlist') {
+      return {
+        error: `${target.label} moved on to another playlist before it could keep this work. Run the command again.`,
+      };
+    }
+    return { error: page.failure.error, details: page.failure.details };
+  }
+  const items = Array.isArray(page.body.items) ? (page.body.items as unknown[]) : [];
+  return items[0] ?? { error: `${target.label} returned no work at --index ${index}.` };
+}
+
+/**
+ * identify requires the DP-1 id the FF1 checks the position against.
+ *
+ * @param work - The item
+ * @param index - Its position
+ * @returns The work, or a failure
+ */
+function identify(work: unknown, index: number): DisplayedWork {
+  const title = itemLabel(work, index);
+  const id = (work as { id?: unknown } | null)?.id;
+  if (typeof id !== 'string' || !id) {
+    return {
+      error: `${title} has no id, so the FF1 cannot confirm it is still the work on screen.`,
+      details: 'Save the playlist to a file and run "ff-cli download <file>" instead.',
+    };
+  }
+  return { index, id, title };
 }
 
 /**
@@ -863,9 +981,14 @@ async function sendDeviceCommand(
   if (!('failure' in answer)) {
     return answer;
   }
-  const { error, details, retryable } = answer.failure;
+  const { error, details, retryable, code } = answer.failure;
   return {
-    failure: { error: redactUrls(error), details: details && redactUrls(details), retryable },
+    failure: {
+      error: redactUrls(error),
+      details: details && redactUrls(details),
+      retryable,
+      ...(code ? { code } : {}),
+    },
   };
 }
 
@@ -1064,7 +1187,7 @@ function interpretBody(body: Record<string, unknown>, label: string): DeviceAnsw
 function describeOfflineError(error: unknown, label: string): DeviceFailure {
   if (typeof error === 'string') {
     const failure = describeControlCode(error, label);
-    return { error: failure.error, details: failure.details, retryable: false };
+    return { error: failure.error, details: failure.details, retryable: false, code: error };
   }
   const detail = (error ?? {}) as { code?: unknown; message?: unknown; retryable?: unknown };
   const code = typeof detail.code === 'string' ? detail.code : 'unknown';

@@ -698,16 +698,20 @@ describe('parseLimitOption', () => {
     assert.throws(() => parseLimitOption(''), /Invalid --limit/);
   });
 
-  test('1024 (DP-1 max) → accepted', () => {
+  test('1024 (the default cap) → accepted', () => {
     assert.equal(parseLimitOption('1024'), 1024);
   });
 
-  test('1025 (one over DP-1 max) → throws with spec reference', () => {
-    assert.throws(() => parseLimitOption('1025'), /exceeds DP-1 playlist max of 1024/);
+  test('5000 → accepted: DP-1 sets no item cap', () => {
+    assert.equal(parseLimitOption('5000'), 5000);
   });
 
-  test('5000 (well over DP-1 max) → throws', () => {
-    assert.throws(() => parseLimitOption('5000'), /exceeds DP-1 playlist max/);
+  test('10000 (the playlist maximum) → accepted', () => {
+    assert.equal(parseLimitOption('10000'), 10000);
+  });
+
+  test('10001 (one over the maximum) → throws', () => {
+    assert.throws(() => parseLimitOption('10001'), /exceeds the playlist maximum of 10000/);
   });
 });
 

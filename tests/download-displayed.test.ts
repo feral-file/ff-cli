@@ -244,4 +244,90 @@ describe('download --displayed', () => {
     );
     assert.match(result.details ?? '', /ECONNREFUSED/);
   });
+
+  // The summary form (ff1-control-v1 §9.1, feral-file#3597 step 2): an FF1
+  // sends it for a list too large for one sealed status reply, opted in or
+  // not, so `items` is absent and the work is read another way.
+  function summary(index: number, current: Record<string, unknown>) {
+    return {
+      ok: true,
+      castCommand: 'displayPlaylist',
+      index,
+      playlistSummary: {
+        id: 'p',
+        itemCount: 5000,
+        itemsDigest: 'digest-1',
+        itemIdsDigest: 'ids-1',
+      },
+      currentItem: current,
+    };
+  }
+
+  test('summary form: the work on screen is the currentItem, with no source needed', async () => {
+    const d = deps((cast) =>
+      cast.command === 'checkStatus'
+        ? summary(4200, { id: 'id-on-screen', title: 'On screen', source: '' })
+        : { ok: true, status: 'queued', source: B }
+    );
+
+    const result = await downloadDisplayed({ wait: false }, d);
+
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(
+      d.casts.map((cast) => cast.command),
+      ['checkStatus', 'downloadPlaylistItem']
+    );
+    assert.deepEqual(d.casts[1].request, { displayed: { index: 4200, id: 'id-on-screen' } });
+  });
+
+  test('summary form: --index reads that one item with getPlaylistItems', async () => {
+    const d = deps((cast) => {
+      switch (cast.command) {
+        case 'checkStatus':
+          return summary(0, { id: 'first', source: '' });
+        case 'getPlaylistItems':
+          return {
+            ok: true,
+            itemsDigest: 'digest-1',
+            offset: 4999,
+            items: [{ id: 'last', source: '' }],
+          };
+        default:
+          return { ok: true, status: 'queued', source: B };
+      }
+    });
+
+    const result = await downloadDisplayed({ wait: false, index: 4999 }, d);
+
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(d.casts[1].request, { itemsDigest: 'digest-1', offset: 4999, limit: 1 });
+    assert.deepEqual(d.casts[2].request, { displayed: { index: 4999, id: 'last' } });
+  });
+
+  test('summary form: a list that changed (stale_playlist) asks to run again, queues nothing', async () => {
+    const d = deps((cast) =>
+      cast.command === 'checkStatus'
+        ? summary(0, { id: 'first', source: '' })
+        : { ok: false, error: 'stale_playlist', itemsDigest: 'digest-2', itemCount: 3 }
+    );
+
+    const result = await downloadDisplayed({ wait: false, index: 10 }, d);
+
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /moved on to another playlist.*Run the command again/);
+    assert.deepEqual(
+      d.casts.map((cast) => cast.command),
+      ['checkStatus', 'getPlaylistItems']
+    );
+  });
+
+  test('summary form: an index past itemCount is refused without a page read', async () => {
+    const d = deps(() => summary(0, { id: 'first', source: '' }));
+
+    const result = await downloadDisplayed({ wait: false, index: 5000 }, d);
+
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /shows 5000 works; there is no work at --index 5000/);
+    assert.equal(d.casts.length, 1);
+  });
 });

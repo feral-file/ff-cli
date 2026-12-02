@@ -11,7 +11,20 @@ import { assertFF1CommandCompatibility, resolveConfiguredDevice } from './ff1-co
 import { sendPlaylistViaRelayer } from './ff1-relayer';
 import { getTopicId } from './topic-store';
 import type { ControllerStoreOptions, ControllerRecord } from './control/controller-store';
-import { findSecureController, runSecureCommand } from './control/secure-transport';
+import {
+  findSecureController,
+  runSecureCommand,
+  type SecureCommandResult,
+} from './control/secure-transport';
+import {
+  type CastPlan,
+  type DeviceCapabilities,
+  isUnknownPayloadRefusal,
+  planCast,
+  readCapabilities,
+  tooLargeRefusal,
+} from './control/cast-request';
+import { type LanProbe, probeLanReachable } from './control/lan-probe';
 import { describeControlCode } from './control/control-errors';
 import { isTransientDeviceNetworkError, parseRetryAfterMs } from './device-network';
 
@@ -23,6 +36,13 @@ const RATE_LIMIT_STATUS = 429;
 // Cap how long a device-supplied Retry-After can stall the CLI, so a buggy or
 // hostile device cannot pin a command for minutes/hours.
 const MAX_RETRY_DELAY_MS = 30_000;
+/**
+ * RELAY_STATUS_MIN_BYTES gates the extra status read over the relay when the
+ * LAN one failed (feral-file#3597): below it a plain cast is already small,
+ * so learning whether the FF1 takes the compressed form is not worth a
+ * relayed round trip.
+ */
+const RELAY_STATUS_MIN_BYTES = 16 * 1024;
 // PUBLIC_CONTROL_CODES are the ff1-control-v1 §4.4 public errors a secured
 // FF1 can answer a plaintext cast with (LAN 401/403, relayer RPC message).
 const PUBLIC_CONTROL_CODES = new Set([
@@ -39,6 +59,12 @@ const PUBLIC_CONTROL_CODES = new Set([
 interface SendPlaylistParams {
   playlist: Playlist;
   deviceName?: string;
+  /**
+   * The http(s) URL the playlist was loaded from, when it is sent exactly as
+   * loaded. A playlist too large to send inline then goes as `playlistUrl`
+   * and the FF1 fetches it itself.
+   */
+  sourceUrl?: string;
 }
 
 interface SendPlaylistResult {
@@ -62,6 +88,8 @@ export interface FF1DeviceDependencies {
   controllerStore?: ControllerStoreOptions;
   /** Unix-seconds clock for secure requests (tests). */
   nowFn?: () => number;
+  /** LAN reachability check before secure LAN attempts (lan-probe.ts). */
+  lanProbeFn?: LanProbe;
 }
 
 interface DeliveryDependencies {
@@ -72,6 +100,7 @@ interface DeliveryDependencies {
   noticeFn: (message: string) => void;
   controllerStore?: ControllerStoreOptions;
   nowFn?: () => number;
+  lanProbeFn?: LanProbe;
 }
 
 /** Find an FF1 `ok` flag through the nested cast response envelopes. */
@@ -130,7 +159,7 @@ function waitForRetry(delayMs: number): Promise<void> {
  * });
  */
 export async function sendPlaylistToDevice(
-  { playlist, deviceName }: SendPlaylistParams,
+  { playlist, deviceName, sourceUrl }: SendPlaylistParams,
   overrides: FF1DeviceDependencies = {}
 ): Promise<SendPlaylistResult> {
   const dependencies: DeliveryDependencies = {
@@ -143,6 +172,9 @@ export async function sendPlaylistToDevice(
     noticeFn: overrides.noticeFn ?? logger.always,
     controllerStore: overrides.controllerStore,
     nowFn: overrides.nowFn,
+    // The production LAN check is on only with the production fetch: a test
+    // that fakes the LAN through fetchFn must not open real sockets.
+    lanProbeFn: overrides.lanProbeFn ?? (overrides.fetchFn ? undefined : probeLanReachable),
   };
   let device: FF1Device | undefined;
   try {
@@ -188,7 +220,12 @@ export async function sendPlaylistToDevice(
     }
 
     if (secure.record) {
-      return sendPlaylistSecurely(playlist, device, secure.record, dependencies);
+      return sendPlaylistSecurely(
+        { playlist, sourceUrl, capabilities: compatibility.capabilities },
+        device,
+        secure.record,
+        dependencies
+      );
     }
 
     logger.info(`Sending playlist to FF1 device: ${device.host}`);
@@ -418,44 +455,158 @@ function secureDeps(dependencies: DeliveryDependencies) {
     noticeFn: dependencies.noticeFn,
     controllerStore: dependencies.controllerStore,
     nowFn: dependencies.nowFn,
+    lanProbeFn: dependencies.lanProbeFn,
   };
 }
 
 /**
  * sendPlaylistSecurely delivers displayPlaylist as a secure envelope with the
- * same retry budget and LAN-then-relayer fallback as the plaintext path. The
- * `req` is the unchanged plaintext request object (§3.3).
+ * same retry budget and LAN-then-relayer fallback as the plaintext path.
  *
- * @param playlist - DP-1 playlist
+ * The request form follows what the FF1 advertised in its verified status
+ * (cast-request.ts, feral-file#3597): compressed inline when it lists
+ * `dp1_call_gz`, plain inline otherwise, by URL when neither fits, and
+ * refused locally when over its limits. When the LAN check found the FF1's
+ * LAN unreachable (so the status read before the cast had no route) and the
+ * playlist is large enough for compression to matter, the status is read
+ * once over the relay first. A compressed request
+ * that the FF1 refuses as an unknown payload type is sent again once, plain
+ * (§10 downgrade); that refusal is verified and proves it did not run.
+ *
+ * @param cast - The playlist, its source URL and the advertised capabilities
  * @param device - Device with a stored controller record
  * @param record - Enrolled controller record
  * @param dependencies - Delivery seams
  * @returns Send result
  */
 async function sendPlaylistSecurely(
-  playlist: Playlist,
+  cast: { playlist: Playlist; sourceUrl?: string; capabilities?: DeviceCapabilities },
   device: FF1Device,
   record: ControllerRecord,
   dependencies: DeliveryDependencies
 ): Promise<SendPlaylistResult> {
   logger.info(`Sending playlist to FF1 device (secure): ${device.host}`);
-  const result = await runSecureCommand(
+  const capabilities =
+    cast.capabilities ?? (await relayedCapabilities(cast.playlist, device, record, dependencies));
+  const plan = planCast(cast.playlist, { capabilities, sourceUrl: cast.sourceUrl });
+  if (plan.kind === 'too_large') {
+    return { success: false, error: plan.error, details: plan.details };
+  }
+  let result = await sendDisplayRequest(plan.req, device, record, dependencies);
+  if (plan.kind === 'inline' && plan.compressed && isUnknownPayloadRefusal(result)) {
+    logger.debug('FF1 refused the compressed playlist as an unknown payload; resending plain');
+    const plain = planCast(cast.playlist, {
+      capabilities: { features: [], limits: capabilities?.limits },
+      sourceUrl: cast.sourceUrl,
+    });
+    if (plain.kind === 'too_large') {
+      return { success: false, error: plain.error, details: plain.details };
+    }
+    result = await sendDisplayRequest(plain.req, device, record, dependencies);
+  }
+  return castResult(result, plan, device);
+}
+
+/**
+ * relayedCapabilities reads the FF1's status over the relay when the LAN
+ * check (lan-probe.ts) found its LAN unreachable, and only for a playlist of
+ * at least RELAY_STATUS_MIN_BYTES; a smaller one goes plain without the
+ * extra read. The check's verdict is cached for the command, so the read
+ * skips the LAN and goes straight to the relay. Any other reason the LAN
+ * status read failed (a deadline, a busy FF1) gets no extra read: it would
+ * try the same LAN again and learn nothing. Nothing is stored: the
+ * controller file's strict parser would make an older ff-cli reject a file
+ * carrying it.
+ *
+ * @param playlist - The playlist about to be cast
+ * @param device - Target device
+ * @param record - Enrolled controller record
+ * @param dependencies - Delivery seams
+ * @returns The advertised capabilities, or undefined when unknown
+ */
+async function relayedCapabilities(
+  playlist: Playlist,
+  device: FF1Device,
+  record: ControllerRecord,
+  dependencies: DeliveryDependencies
+): Promise<DeviceCapabilities | undefined> {
+  if (Buffer.byteLength(JSON.stringify(playlist), 'utf8') < RELAY_STATUS_MIN_BYTES) {
+    return undefined;
+  }
+  if (!dependencies.lanProbeFn || (await dependencies.lanProbeFn(device.host))) {
+    return undefined;
+  }
+  const status = await runSecureCommand(
+    {
+      device: device as FF1Device & { id: string },
+      record,
+      cmd: 'getDeviceStatus',
+      req: {},
+      relayerFallback: true,
+      retry: false,
+    },
+    secureDeps(dependencies)
+  );
+  if (!status.success) {
+    logger.debug(`Relayed FF1 status read failed; casting plain: ${status.error}`);
+    return undefined;
+  }
+  return readCapabilities(status.response);
+}
+
+/**
+ * sendDisplayRequest sends one displayPlaylist request with the cast's retry
+ * budget and relay fallback.
+ *
+ * @param req - The displayPlaylist request
+ * @param device - Target device
+ * @param record - Enrolled controller record
+ * @param dependencies - Delivery seams
+ * @returns The secure command result
+ */
+function sendDisplayRequest(
+  req: Record<string, unknown>,
+  device: FF1Device,
+  record: ControllerRecord,
+  dependencies: DeliveryDependencies
+): Promise<SecureCommandResult> {
+  return runSecureCommand(
     {
       device: device as FF1Device & { id: string },
       record,
       cmd: 'displayPlaylist',
-      req: { dp1_call: playlist, intent: { action: 'now_display' } },
+      req,
       relayerFallback: true,
       retry: true,
     },
     secureDeps(dependencies)
   );
+}
+
+/**
+ * castResult maps the secure result of a cast onto the send result, with the
+ * "too large" copy for the player's size refusal.
+ *
+ * @param result - Secure command result
+ * @param plan - The plan that was sent
+ * @param device - Target device
+ * @returns Send result
+ */
+function castResult(
+  result: SecureCommandResult,
+  plan: CastPlan,
+  device: FF1Device
+): SendPlaylistResult {
   const deviceName = device.name || device.host;
   if (!result.success) {
+    const message = result.handlerBody?.message;
+    const tooLarge = tooLargeRefusal(typeof message === 'string' ? message : result.details);
     return {
       success: false,
-      error: result.error,
-      details: result.details,
+      error: tooLarge ?? result.error,
+      details: tooLarge
+        ? 'Split the playlist, or update the FF1 if a newer FF1 OS is available.'
+        : result.details,
       transport: result.transport,
     };
   }
@@ -468,14 +619,15 @@ async function sendPlaylistSecurely(
     };
   }
   const viaRelayer = result.transport === 'relayer';
+  const byUrl = plan.kind === 'url' ? ' by URL' : '';
   return {
     success: true,
     device: device.host,
     deviceName,
     response: result.response,
     message: viaRelayer
-      ? 'Playlist successfully sent through the FF1 relayer'
-      : 'Playlist successfully sent to FF1 device',
+      ? `Playlist successfully sent${byUrl} through the FF1 relayer`
+      : `Playlist successfully sent${byUrl} to FF1 device`,
     transport: result.transport,
   };
 }

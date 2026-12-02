@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { gunzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1575,5 +1576,202 @@ describe('replay copy', () => {
     const failure = describeControlCode('replay', 'Office');
     assert.doesNotMatch(failure.details!, /moved its request counter/);
     assert.match(failure.details!, /Run the command again/);
+  });
+});
+
+describe('large playlists (feral-file#3597)', () => {
+  const control = {
+    features: ['dp1_call_gz', 'player_status_summary'],
+    limits: { playlistItems: 4096, playlistBytes: 1_048_576, inlineBytes: 1_048_576 },
+  };
+  const statusWith = (c: unknown) => ({
+    ok: true as const,
+    res: { installedVersion: '3.3.0', control: c },
+  });
+  const inflate = (req: unknown) =>
+    JSON.parse(
+      gunzipSync(
+        Buffer.from(String((req as { dp1_call_gz: string }).dp1_call_gz), 'base64')
+      ).toString('utf8')
+    );
+  const castDeps = (device: FakeFF1, bodies: unknown[] = []) => ({
+    fetchFn: lanFetch(device, bodies),
+    controllerStore: { dir: storeDir },
+    nowFn: () => NOW,
+    waitFn: async () => undefined,
+  });
+
+  test('casts dp1_call_gz when the verified status lists it', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus' ? statusWith(control) : { ok: true, res: { ok: true } }
+    );
+    const result = await sendPlaylistToDevice({ playlist }, castDeps(device));
+    assert.equal(result.success, true, result.error);
+    const cast = device.seen[1].req as Record<string, unknown>;
+    assert.deepEqual(Object.keys(cast).sort(), ['dp1_call_gz', 'intent']);
+    assert.deepEqual(inflate(cast), playlist);
+  });
+
+  test('an unknown payload refusal of the compressed form is resent once, plain', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) => {
+      if (claims.cmd === 'getDeviceStatus') {
+        return statusWith(control);
+      }
+      const req = claims.req as Record<string, unknown>;
+      return 'dp1_call_gz' in req
+        ? {
+            ok: false,
+            code: 'command_failed',
+            res: { ok: false, error: 'command_failed', message: 'unknown payload type' },
+          }
+        : { ok: true, res: { ok: true } };
+    });
+    const result = await sendPlaylistToDevice({ playlist }, castDeps(device));
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['getDeviceStatus', 'displayPlaylist', 'displayPlaylist']
+    );
+    assert.deepEqual(device.seen[2].req, { dp1_call: playlist, intent: { action: 'now_display' } });
+  });
+
+  test('a playlist over the advertised item limit is refused before any cast is sent', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice(() =>
+      statusWith({ ...control, limits: { ...control.limits, playlistItems: 1 } })
+    );
+    const twoItems = {
+      ...playlist,
+      items: [
+        { id: 'a', source: 'https://example.org/a' },
+        { id: 'b', source: 'https://example.org/b' },
+      ],
+    };
+    const result = await sendPlaylistToDevice({ playlist: twoItems }, castDeps(device));
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /2 works; this FF1 plays at most 1/);
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['getDeviceStatus']
+    );
+  });
+
+  test("the player's size refusal reads as too large", async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus'
+        ? statusWith(undefined)
+        : {
+            ok: false,
+            code: 'command_failed',
+            res: {
+              ok: false,
+              error: 'command_failed',
+              message: 'playlist_invalid: Playlist exceeds 1 MiB',
+            },
+          }
+    );
+    const result = await sendPlaylistToDevice({ playlist }, castDeps(device));
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /too large for this FF1/);
+  });
+
+  test('an unreachable LAN (connect check) reads status and casts over the relayer, compressed', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus' ? statusWith(control) : { ok: true, res: { ok: true } }
+    );
+    // Large enough (over 16 KiB) for the relayed status read to be worth it.
+    const big = {
+      ...playlist,
+      items: Array.from({ length: 200 }, (_, i) => ({
+        id: `item-${i}`,
+        source: `https://example.org/${i}/${'x'.repeat(100)}`,
+      })),
+    };
+    let lanCalls = 0;
+    let probes = 0;
+    const result = await sendPlaylistToDevice(
+      { playlist: big },
+      {
+        controllerStore: { dir: storeDir },
+        nowFn: () => NOW,
+        waitFn: async () => undefined,
+        noticeFn: () => undefined,
+        getTopicIdFn: () => 'topic-1',
+        lanProbeFn: async () => {
+          probes++;
+          return false;
+        },
+        fetchFn: async (input, init) => {
+          if (new URL(input.toString()).origin === HOST) {
+            lanCalls++;
+            throw new Error('LAN must not be tried');
+          }
+          return json(200, { message: device.handle(JSON.parse(String(init?.body))).json });
+        },
+      }
+    );
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.transport, 'relayer');
+    assert.equal(lanCalls, 0);
+    assert.ok(probes >= 1);
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['getDeviceStatus', 'displayPlaylist']
+    );
+    assert.deepEqual(inflate(device.seen[1].req), big);
+  });
+
+  test('a small playlist skips the relayed status read and goes plain', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice(() => ({ ok: true, res: { ok: true } }));
+    const result = await sendPlaylistToDevice(
+      { playlist },
+      {
+        controllerStore: { dir: storeDir },
+        nowFn: () => NOW,
+        waitFn: async () => undefined,
+        noticeFn: () => undefined,
+        getTopicIdFn: () => 'topic-1',
+        lanProbeFn: async () => false,
+        fetchFn: async (input, init) =>
+          json(200, { message: device.handle(JSON.parse(String(init?.body))).json }),
+      }
+    );
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['displayPlaylist']
+    );
+    assert.deepEqual(device.seen[0].req, { dp1_call: playlist, intent: { action: 'now_display' } });
+  });
+
+  test('a status read that failed on a reachable LAN gets no extra read: the cast goes plain', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus'
+        ? { ok: false, code: 'internal_error' }
+        : { ok: true, res: { ok: true } }
+    );
+    const big = {
+      ...playlist,
+      items: Array.from({ length: 200 }, (_, i) => ({
+        id: `item-${i}`,
+        source: `https://example.org/${i}/${'x'.repeat(100)}`,
+      })),
+    };
+    const result = await sendPlaylistToDevice(
+      { playlist: big },
+      { ...castDeps(device), lanProbeFn: async () => true }
+    );
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['getDeviceStatus', 'displayPlaylist']
+    );
+    assert.ok('dp1_call' in (device.seen[1].req as Record<string, unknown>));
   });
 });
