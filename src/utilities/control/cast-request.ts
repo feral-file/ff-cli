@@ -31,9 +31,13 @@ export const FEATURE_DP1_CALL_GZ = 'dp1_call_gz';
 export const FEATURE_PLAYER_STATUS_SUMMARY = 'player_status_summary';
 
 /**
- * MAX_INFLATED_INLINE_BYTES is the device's own cap on an inflated
- * `dp1_call_gz` document (§10, ffos-user `dp1.MaxInflatedInlineBytes`). It
- * bounds compression when the device advertises the feature but no limits.
+ * MAX_INFLATED_INLINE_BYTES is the inflate cap of firmware that lists
+ * `dp1_call_gz` but advertises no `inlineBytes` (§10, ffos-user
+ * `dp1.MaxInflatedInlineBytes` before feral-file#3597 step 3). An advertised
+ * `inlineBytes` replaces it, larger or smaller: step 3 raises the device's
+ * inflate cap to the player's byte cap (16 MiB) and advertises it there, so
+ * capping at this value would send a 10,000-item playlist plain (or by URL)
+ * when it fits the envelope compressed.
  */
 export const MAX_INFLATED_INLINE_BYTES = 2_359_296;
 
@@ -222,8 +226,8 @@ function checkLimits(
 
 /**
  * compressedRequest builds the `dp1_call_gz` request when the document is
- * within the advertised inline bound (or the device's own inflate cap when no
- * bound is advertised) and the sealed request fits. The device inflates the
+ * within the advertised `inlineBytes` (MAX_INFLATED_INLINE_BYTES when none
+ * is advertised) and the sealed request fits. The device inflates the
  * exact bytes compressed here, so a signature over the document still
  * verifies (§10).
  *
@@ -237,10 +241,7 @@ function compressedRequest(
   documentBytes: number,
   limits: DeviceLimits | undefined
 ): Record<string, unknown> | undefined {
-  const bound = Math.min(
-    limits?.inlineBytes ?? MAX_INFLATED_INLINE_BYTES,
-    MAX_INFLATED_INLINE_BYTES
-  );
+  const bound = limits?.inlineBytes ?? MAX_INFLATED_INLINE_BYTES;
   if (documentBytes > bound) {
     return undefined;
   }

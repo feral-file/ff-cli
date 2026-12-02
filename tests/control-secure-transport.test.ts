@@ -1774,4 +1774,28 @@ describe('large playlists (feral-file#3597)', () => {
     );
     assert.ok('dp1_call' in (device.seen[1].req as Record<string, unknown>));
   });
+
+  test('step 3 limits (10,000 items, 16 MiB): a 10,000-item playlist goes compressed', async () => {
+    enrolledRecord('owner');
+    const step3 = {
+      features: ['dp1_call_gz', 'player_status_summary'],
+      limits: { playlistItems: 10_000, playlistBytes: 16_777_216, inlineBytes: 16_777_216 },
+    };
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus' ? statusWith(step3) : { ok: true, res: { ok: true } }
+    );
+    const tenK = {
+      ...playlist,
+      items: Array.from({ length: 10_000 }, (_, i) => ({
+        id: `item-${i}`,
+        source: `https://example.org/${i}/${'x'.repeat(800)}`,
+      })),
+    };
+    assert.ok(Buffer.byteLength(JSON.stringify(tenK)) > 8 * 1024 * 1024);
+    const result = await sendPlaylistToDevice({ playlist: tenK }, castDeps(device));
+    assert.equal(result.success, true, result.error);
+    const cast = device.seen[1].req as Record<string, unknown>;
+    assert.ok('dp1_call_gz' in cast);
+    assert.deepEqual(inflate(cast), tenK);
+  });
 });

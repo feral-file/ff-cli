@@ -136,14 +136,29 @@ describe('planCast', () => {
     assert.match((plan as { details: string }).details, /display it by URL/);
   });
 
-  test('compression bound never exceeds the device inflate cap', () => {
+  test('without advertised inlineBytes, compression stops at the 2.25 MiB inflate cap', () => {
     const playlist = playlistOf(2600, 1000);
     assert.ok(Buffer.byteLength(JSON.stringify(playlist)) > MAX_INFLATED_INLINE_BYTES);
-    const plan = planCast(playlist, {
-      capabilities: { ...gz, limits: { inlineBytes: 16 * 1024 * 1024 } },
-      sourceUrl: 'https://feed.example/p.json',
-    });
+    const plan = planCast(playlist, { capabilities: gz, sourceUrl: 'https://feed.example/p.json' });
     assert.equal(plan.kind, 'url');
+  });
+
+  test('an advertised inlineBytes above 2.25 MiB is trusted: 10,000 items go compressed', () => {
+    // feral-file#3597 step 3 limits. About 9 MB, like 10,000 real feed items.
+    const playlist = playlistOf(10_000, 900);
+    const bytes = Buffer.byteLength(JSON.stringify(playlist));
+    assert.ok(bytes > 8 * 1024 * 1024 && bytes < 16 * 1024 * 1024);
+    const plan = planCast(playlist, {
+      capabilities: {
+        ...gz,
+        limits: { playlistItems: 10_000, playlistBytes: 16_777_216, inlineBytes: 16_777_216 },
+      },
+    });
+    assert.equal(plan.kind, 'inline');
+    assert.equal((plan as { compressed: boolean }).compressed, true);
+    const req = (plan as { req: Record<string, unknown> }).req;
+    const inflated = gunzipSync(Buffer.from(String(req.dp1_call_gz), 'base64')).toString('utf8');
+    assert.equal(inflated, JSON.stringify(playlist));
   });
 });
 
