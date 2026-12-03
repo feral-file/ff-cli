@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { encodeRelayFrame } from '../src/utilities/relay-client';
+import { RelayAmbiguousError, encodeRelayFrame } from '../src/utilities/relay-client';
 import { sendSecureRequest } from '../src/utilities/control/secure-transport';
 import { parseProfile } from '../src/utilities/control/codec';
 import { parsePrivateJwk, publicOf, thumbprint } from '../src/utilities/control/jwk';
@@ -1723,6 +1723,108 @@ describe('large playlists (feral-file#3597)', () => {
       ['getDeviceStatus', 'displayPlaylist']
     );
     assert.deepEqual(inflate(device.seen[1].req), big);
+  });
+
+  /**
+   * relayV2Cast casts `big` to an FF1 whose LAN is unreachable, over a fake
+   * relay v2 client that hands each sealed request to `device`. `failFirst`
+   * makes the first request on the first client fail as ambiguous. It returns
+   * what the fake clients saw: how many were made, how often each was
+   * closed, and how many requests each carried.
+   */
+  async function relayV2Cast(device: FakeFF1, big: unknown, failFirst = false) {
+    const clients: Array<{ closes: number; requests: number }> = [];
+    const relayClientFn = () => {
+      const stats = { closes: 0, requests: 0 };
+      clients.push(stats);
+      const client = {
+        isClosed: false,
+        close: () => {
+          stats.closes++;
+          client.isClosed = true;
+        },
+        requestPrepared: async (
+          prepare: () => Promise<{
+            command: string;
+            request: Record<string, unknown>;
+            verify: (value: Record<string, unknown>) => Promise<boolean>;
+          }>
+        ) => {
+          stats.requests++;
+          const prepared = await prepare();
+          if (failFirst && clients.length === 1 && stats.requests === 1) {
+            throw new RelayAmbiguousError('no receipt');
+          }
+          const answer = device.handle({ command: prepared.command, request: prepared.request });
+          const reply = { type: 'RPC', messageID: 'm', message: answer.json };
+          assert.equal(await prepared.verify(reply), true);
+          return reply;
+        },
+      };
+      return client;
+    };
+    const result = await sendPlaylistToDevice(
+      { playlist: big as typeof playlist },
+      {
+        controllerStore: { dir: storeDir },
+        nowFn: () => NOW,
+        waitFn: async () => undefined,
+        noticeFn: () => undefined,
+        getTopicIdFn: () => null,
+        getRelayerConfigFn: () => ({
+          baseUrl: 'https://legacy.test',
+          v2Endpoint: 'wss://v2.test',
+          v2Explicit: true,
+        }),
+        relayClientFn: relayClientFn as unknown as SecureTransportDeps['relayClientFn'],
+        lanProbeFn: async () => false,
+        fetchFn: async () => {
+          throw new Error('neither the LAN nor the legacy relayer may be tried');
+        },
+      }
+    );
+    return { result, clients };
+  }
+
+  const bigPlaylist = () => ({
+    ...playlist,
+    items: Array.from({ length: 200 }, (_, i) => ({
+      id: `item-${i}`,
+      source: `https://example.org/${i}/${'x'.repeat(100)}`,
+    })),
+  });
+
+  test('off the LAN, the status read and the cast share one relay v2 connection', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'getDeviceStatus' ? statusWith(control) : { ok: true, res: { ok: true } }
+    );
+    const big = bigPlaylist();
+    const { result, clients } = await relayV2Cast(device, big);
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.transport, 'relayer');
+    assert.deepEqual(clients, [{ closes: 1, requests: 2 }], 'one socket, closed once at the end');
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['getDeviceStatus', 'displayPlaylist']
+    );
+    assert.deepEqual(inflate(device.seen[1].req), big);
+  });
+
+  test('a relay v2 request that fails retires its connection; the cast opens a new one', async () => {
+    enrolledRecord('owner');
+    const device = fakeDevice(() => ({ ok: true, res: { ok: true } }));
+    const { result, clients } = await relayV2Cast(device, bigPlaylist(), true);
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(clients, [
+      { closes: 1, requests: 1 },
+      { closes: 1, requests: 1 },
+    ]);
+    // The status read was lost, so the cast went plain.
+    assert.deepEqual(
+      device.seen.map((c) => c.cmd),
+      ['displayPlaylist']
+    );
   });
 
   test('a small playlist skips the relayed status read and goes plain', async () => {

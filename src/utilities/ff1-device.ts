@@ -25,6 +25,7 @@ import {
   tooLargeRefusal,
 } from './control/cast-request';
 import { type LanProbe, probeLanReachable } from './control/lan-probe';
+import { RelaySession, type V2ClientFactory } from './control/relay-session';
 import { describeControlCode } from './control/control-errors';
 import { isTransientDeviceNetworkError, parseRetryAfterMs } from './device-network';
 
@@ -90,6 +91,8 @@ export interface FF1DeviceDependencies {
   nowFn?: () => number;
   /** LAN reachability check before secure LAN attempts (lan-probe.ts). */
   lanProbeFn?: LanProbe;
+  /** Opens a relay v2 client (tests); defaults to RelayClient. */
+  relayClientFn?: V2ClientFactory;
 }
 
 interface DeliveryDependencies {
@@ -101,6 +104,12 @@ interface DeliveryDependencies {
   controllerStore?: ControllerStoreOptions;
   nowFn?: () => number;
   lanProbeFn?: LanProbe;
+  relayClientFn?: V2ClientFactory;
+  /**
+   * The cast's relay v2 connections (relay-session.ts): the relayed status
+   * read and the cast that follows it share one, pinned to the FF1.
+   */
+  relaySession: RelaySession;
 }
 
 /** Find an FF1 `ok` flag through the nested cast response envelopes. */
@@ -159,10 +168,32 @@ function waitForRetry(delayMs: number): Promise<void> {
  * });
  */
 export async function sendPlaylistToDevice(
-  { playlist, deviceName, sourceUrl }: SendPlaylistParams,
+  params: SendPlaylistParams,
   overrides: FF1DeviceDependencies = {}
 ): Promise<SendPlaylistResult> {
-  const dependencies: DeliveryDependencies = {
+  // The session lives exactly as long as this call: closing it here, on
+  // every path, is what lets the process exit (relay-session.ts).
+  const relaySession = new RelaySession();
+  try {
+    return await deliverPlaylist(params, resolveDeliveryDependencies(overrides, relaySession));
+  } finally {
+    relaySession.close();
+  }
+}
+
+/**
+ * resolveDeliveryDependencies fills the production defaults for every seam
+ * a test did not override.
+ *
+ * @param overrides - Test seams
+ * @param relaySession - The cast's relay v2 session
+ * @returns Resolved delivery dependencies
+ */
+function resolveDeliveryDependencies(
+  overrides: FF1DeviceDependencies,
+  relaySession: RelaySession
+): DeliveryDependencies {
+  return {
     // Production default rides the shared deadline; injected test fetches
     // are preserved untouched (#101 review).
     fetchFn: overrides.fetchFn ?? defaultDeadlineFetch,
@@ -175,7 +206,24 @@ export async function sendPlaylistToDevice(
     // The production LAN check is on only with the production fetch: a test
     // that fakes the LAN through fetchFn must not open real sockets.
     lanProbeFn: overrides.lanProbeFn ?? (overrides.fetchFn ? undefined : probeLanReachable),
+    relayClientFn: overrides.relayClientFn,
+    relaySession,
   };
+}
+
+/**
+ * deliverPlaylist is sendPlaylistToDevice with its dependencies resolved:
+ * the secure path when the FF1 has a controller record, else the legacy
+ * plaintext cast with its relayer fallback.
+ *
+ * @param params - Playlist, device name and source URL
+ * @param dependencies - Resolved delivery seams
+ * @returns Send result
+ */
+async function deliverPlaylist(
+  { playlist, deviceName, sourceUrl }: SendPlaylistParams,
+  dependencies: DeliveryDependencies
+): Promise<SendPlaylistResult> {
   let device: FF1Device | undefined;
   try {
     // Validate input
@@ -456,6 +504,8 @@ function secureDeps(dependencies: DeliveryDependencies) {
     controllerStore: dependencies.controllerStore,
     nowFn: dependencies.nowFn,
     lanProbeFn: dependencies.lanProbeFn,
+    relaySession: dependencies.relaySession,
+    ...(dependencies.relayClientFn ? { relayClientFn: dependencies.relayClientFn } : {}),
   };
 }
 
@@ -512,7 +562,9 @@ async function sendPlaylistSecurely(
  * check (lan-probe.ts) found its LAN unreachable, and only for a playlist of
  * at least RELAY_STATUS_MIN_BYTES; a smaller one goes plain without the
  * extra read. The check's verdict is cached for the command, so the read
- * skips the LAN and goes straight to the relay. Any other reason the LAN
+ * skips the LAN and goes straight to the relay, and over relay v2 it opens
+ * the cast's shared connection (relay-session.ts), pinning the FF1 for the
+ * cast that follows. Any other reason the LAN
  * status read failed (a deadline, a busy FF1) gets no extra read: it would
  * try the same LAN again and learn nothing. Nothing is stored: the
  * controller file's strict parser would make an older ff-cli reject a file

@@ -290,8 +290,9 @@ npm run dev -- display playlist.json -d "Living Room Display"
 # a clear version message before any cast request is sent.
 # It also retries transient local-network errors (for example intermittent
 # mDNS/Wi-Fi resolver failures) with a short backoff before returning a final error.
-# On a paired FF1 whose LAN address does not accept a connection within 3 seconds,
-# the cast goes through the relay instead of waiting on each LAN attempt.
+# On a paired FF1 whose LAN address refuses a connection, or does not accept one
+# within 3 seconds, the cast goes through the relay at once instead of retrying
+# the LAN. Its status read and the cast then share one relay connection.
 #
 # Large playlists: a paired FF1 says which forms it accepts and how large a
 # playlist it plays. ff-cli compresses the playlist when the FF1 accepts that,

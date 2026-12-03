@@ -202,26 +202,52 @@ describe('probeLanReachable', () => {
     resetLanProbeCache();
   });
 
-  test('a refused connection is left to the real request (not unreachable)', async () => {
+  test('a refused connection is unreachable: nothing was sent, so the relay may go at once', async () => {
     resetLanProbeCache();
     const server = net.createServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as net.AddressInfo;
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    assert.equal(await probeLanReachable(`http://127.0.0.1:${port}`), true);
+    assert.equal(await probeLanReachable(`http://127.0.0.1:${port}`), false);
     resetLanProbeCache();
   });
 
-  /** silentSocket never connects; it emits `lookup` when `resolveAfterMs` is set. */
-  function silentSocket(resolveAfterMs?: number, lookupError?: Error) {
+  /**
+   * silentSocket never connects; it emits `lookup` when `resolveAfterMs` is
+   * set, then `error` when `connectError` is set.
+   */
+  function silentSocket(resolveAfterMs?: number, lookupError?: Error, connectError?: Error) {
     return () => {
       const socket = Object.assign(new EventEmitter(), { destroy: () => undefined });
       if (resolveAfterMs !== undefined) {
-        setTimeout(() => socket.emit('lookup', lookupError ?? null), resolveAfterMs);
+        setTimeout(() => {
+          socket.emit('lookup', lookupError ?? null);
+          // Node emits the lookup failure as an `error` too; a connect
+          // failure follows a lookup that succeeded.
+          const error = lookupError ?? connectError;
+          if (error) {
+            socket.emit('error', error);
+          }
+        }, resolveAfterMs);
       }
       return socket;
     };
   }
+
+  test('a resolved name whose connect fails fast (EHOSTUNREACH) is unreachable', async () => {
+    const started = Date.now();
+    const unreachable = Object.assign(new Error('connect EHOSTUNREACH'), { code: 'EHOSTUNREACH' });
+    assert.equal(
+      await connectWithin(
+        'http://ff1-abc.local:1111',
+        1000,
+        silentSocket(5, undefined, unreachable),
+        2000
+      ),
+      false
+    );
+    assert.ok(Date.now() - started < 500, 'decided on the error, not the connect bound');
+  });
 
   test('an IP address that does not answer within the bound is unreachable', async () => {
     assert.equal(await connectWithin('http://10.0.0.9:1111', 20, silentSocket()), false);
