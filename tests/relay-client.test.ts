@@ -43,8 +43,8 @@ class Socket extends EventTarget {
   control(event: Record<string, unknown>) {
     this.message(JSON.stringify(event));
   }
-  hello(peers: string[]) {
-    this.control({ type: 'hello', connectionId: 'cli', peers });
+  hello(peers: string[], limits?: Record<string, unknown>) {
+    this.control({ type: 'hello', connectionId: 'cli', peers, ...(limits ? { limits } : {}) });
   }
   ack(from: string, id: string) {
     this.control({ type: 'ack', from, id });
@@ -374,6 +374,106 @@ test('large transfers stay below the Worker byte ceiling with immediate ACKs', a
         .reduce((sum, write) => sum + write.size, 0);
       assert.ok(bytes < 1048576, `one-second window exceeded limit: ${bytes}`);
     }
+  } finally {
+    relay.close();
+  }
+});
+
+/**
+ * windowedUpload pins `ff1` with a small request, then sends a body of five
+ * chunks to it. The FF1 ACKs each frame after `ackDelayMs`, so frames overlap
+ * only if the client writes ahead. It returns the most frames that were
+ * unacknowledged at once on the unicast transfer, and whether chunk 1 was
+ * written before chunk 0's ACK.
+ */
+// The ACK delay must exceed the client's frame pacing (about 59 ms for a full
+// 32 KiB chunk, see writeFrame), as a real relay round trip does; a faster
+// ACK leaves nothing for a window to overlap.
+async function windowedUpload(limits?: Record<string, unknown>, ackDelayMs = 150) {
+  const socket = new Socket();
+  const parts: Buffer[] = [];
+  let outstanding = 0;
+  let maxOutstanding = 0;
+  let chunkZeroAcked = false;
+  let chunkOneEarly = false;
+  socket.onFrame = (header, body) => {
+    const chunk = body.relayChunk as { data: string; index: number; count: number } | undefined;
+    if (!chunk) {
+      socket.ack('ff1', header.id);
+      socket.reply('ff1', body.messageID);
+      return;
+    }
+    outstanding++;
+    maxOutstanding = Math.max(maxOutstanding, outstanding);
+    if (chunk.index === 1 && !chunkZeroAcked) {
+      chunkOneEarly = true;
+    }
+    parts[chunk.index] = Buffer.from(chunk.data, 'base64');
+    setTimeout(() => {
+      outstanding--;
+      chunkZeroAcked ||= chunk.index === 0;
+      socket.ack('ff1', header.id);
+      if (parts.filter(Boolean).length === chunk.count) {
+        socket.reply('ff1', JSON.parse(Buffer.concat(parts).toString()).messageID);
+      }
+    }, ackDelayMs);
+  };
+  const relay = client(socket);
+  socket.hello(['ff1'], limits);
+  try {
+    await request(relay);
+    await request(relay, { data: 'x'.repeat(4 * 32768) }, 10000);
+    assert.equal(
+      socket.frames.at(-1)!.header.to,
+      'ff1',
+      'the upload was unicast to the pinned FF1'
+    );
+    return { maxOutstanding, chunkOneEarly };
+  } finally {
+    relay.close();
+  }
+}
+
+test('a unicast upload keeps two chunks unacknowledged when the relay allows it', async () => {
+  const { maxOutstanding, chunkOneEarly } = await windowedUpload({ perSourceMessages: 2 });
+  assert.equal(maxOutstanding, 2);
+  assert.equal(chunkOneEarly, false, 'chunk 0 goes alone: its receipt decides undelivered');
+});
+
+test('the window never exceeds what the relay announced, nor two', async () => {
+  assert.equal((await windowedUpload({ perSourceMessages: 1 })).maxOutstanding, 1);
+  assert.equal((await windowedUpload({ perSourceMessages: 8 })).maxOutstanding, 2);
+});
+
+test('a hello without limits (an older relay) keeps the upload one chunk at a time', async () => {
+  assert.equal((await windowedUpload()).maxOutstanding, 1);
+});
+
+test('a refused middle chunk with the next in flight is ambiguous, never resent', async () => {
+  const socket = new Socket();
+  socket.onFrame = (header, body) => {
+    const chunk = body.relayChunk as { index: number } | undefined;
+    if (!chunk) {
+      socket.ack('ff1', header.id);
+      socket.reply('ff1', body.messageID);
+    } else if (chunk.index === 2) {
+      socket.refuse('ff1', header.id, 'backpressure');
+    } else {
+      setTimeout(() => socket.ack('ff1', header.id), 10);
+    }
+  };
+  const relay = client(socket);
+  socket.hello(['ff1'], { perSourceMessages: 2 });
+  try {
+    await request(relay);
+    await assert.rejects(
+      request(relay, { data: 'x'.repeat(4 * 32768) }, 1500),
+      RelayAmbiguousError
+    );
+    const indexes = socket.frames
+      .map((frame) => (frame.body.relayChunk as { index: number } | undefined)?.index)
+      .filter((index) => index !== undefined);
+    assert.deepEqual(indexes, [0, 1, 2, 3], 'stopped after the refusal; nothing sent twice');
   } finally {
     relay.close();
   }

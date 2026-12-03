@@ -76,6 +76,9 @@ import {
 } from './control-errors';
 import { thumbprint } from './jwk';
 import { LAN_CONNECT_TIMEOUT_MS, type LanProbe } from './lan-probe';
+import { type RelaySession, type V2Client, type V2ClientFactory } from './relay-session';
+
+export type { V2Client };
 
 const RETRY_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 750;
@@ -110,7 +113,13 @@ export interface SecureTransportDeps {
    */
   v2TimeoutMs?: number;
   /** Creates the relay v2 client; tests drive replies through a fake. */
-  relayClientFn?: (endpoint: string, channelId: string) => V2Client;
+  relayClientFn?: V2ClientFactory;
+  /**
+   * Shares relay v2 connections between the requests of one command
+   * (relay-session.ts). The command that creates it closes it. Absent, each
+   * request opens and closes its own connection.
+   */
+  relaySession?: RelaySession;
   /**
    * Checks, before the LAN attempts, that the FF1's LAN address accepts a
    * connection within LAN_CONNECT_TIMEOUT_MS (lan-probe.ts). Absent means no
@@ -120,15 +129,13 @@ export interface SecureTransportDeps {
   lanProbeFn?: LanProbe;
 }
 
-/** V2Client is the part of RelayClient that sendViaV2 uses. */
-export type V2Client = Pick<RelayClient, 'requestPrepared' | 'close'>;
-
 type ResolvedDeps = Required<
-  Omit<SecureTransportDeps, 'controllerStore' | 'v2TimeoutMs' | 'lanProbeFn'>
+  Omit<SecureTransportDeps, 'controllerStore' | 'v2TimeoutMs' | 'lanProbeFn' | 'relaySession'>
 > & {
   controllerStore: ControllerStoreOptions;
   v2TimeoutMs?: number;
   lanProbeFn?: LanProbe;
+  relaySession?: RelaySession;
 };
 
 /** SecureRequest describes one logical command; attempts are sealed from it. */
@@ -193,6 +200,7 @@ function resolveDeps(deps: SecureTransportDeps): ResolvedDeps {
     controllerStore: deps.controllerStore ?? {},
     v2TimeoutMs: deps.v2TimeoutMs,
     lanProbeFn: deps.lanProbeFn,
+    relaySession: deps.relaySession,
     relayClientFn:
       deps.relayClientFn ?? ((endpoint, channelId) => new RelayClient(endpoint, channelId)),
   };
@@ -510,7 +518,9 @@ async function sendOnce(
       request,
       record,
       deps,
-      new Error(`no connection within ${LAN_CONNECT_TIMEOUT_MS} ms`),
+      new Error(
+        `the LAN address refused a connection or gave none within ${LAN_CONNECT_TIMEOUT_MS} ms`
+      ),
       heldFlags
     );
   }
@@ -815,6 +825,11 @@ function v2Allowed(request: SecureRequest, record: ControllerRecord, explicit: b
  * receipt can answer it. It is not followed by a status probe: notifications
  * are not consumed here, and a probe would cost a ctr and a round trip.
  *
+ * With a relay session the client comes from it and stays open for the
+ * command's next request, already pinned to the FF1 (relay-session.ts); a
+ * request that ends without a verified reply retires it. Without one, the
+ * client is closed here.
+ *
  * Failures keep the §14.4 split: RelayUndeliveredError (no chunk reached a
  * peer) is reported `unreachable` so the caller may use the legacy topic;
  * anything else may have run on the FF1 and is never resent.
@@ -826,11 +841,16 @@ async function sendViaV2(
   endpoint: string
 ): Promise<SecureOutcome> {
   let client: V2Client;
+  const session = deps.relaySession;
   try {
-    client = deps.relayClientFn(endpoint, thumbprint(record.profile.sig));
+    const channelId = thumbprint(record.profile.sig);
+    client = session
+      ? session.client(endpoint, channelId, deps.relayClientFn)
+      : deps.relayClientFn(endpoint, channelId);
   } catch (error) {
     return { kind: 'failed', unreachable: true, error: (error as Error).message };
   }
+  let settledByReply = false;
   // Outcomes by the reply object that produced them: two replies may verify
   // (an FF1 answering two copies), and only the one that settled the request
   // is the answer.
@@ -858,11 +878,16 @@ async function sendViaV2(
       },
       deps.v2TimeoutMs ?? v2Deadline(request)
     );
+    settledByReply = true;
     return v2Answer(request, verified.get(settled)!);
   } catch (error) {
     return v2Failure(request, error as Error);
   } finally {
-    client.close();
+    if (!session) {
+      client.close();
+    } else if (!settledByReply) {
+      session.retire(client);
+    }
   }
 }
 
