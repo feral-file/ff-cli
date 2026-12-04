@@ -353,14 +353,13 @@ describe('parseFindInput', () => {
     assert.ok(r.reason.includes('/artwork/eth/'));
   });
 
-  test('Feral File /exhibitions/artwork/{tokenId} → ff-url kind, urlKind artwork', () => {
+  test('Feral File /exhibitions/artwork/{tokenId} → ff-url kind, identifier is the path', () => {
     const r = parseFindInput('https://feralfile.com/exhibitions/artwork/12345');
     assert.equal(r?.kind, 'ff-url');
     if (r?.kind !== 'ff-url') {
       throw new Error('narrowing');
     }
-    assert.equal(r.urlKind, 'artwork');
-    assert.equal(r.identifier, '12345');
+    assert.equal(r.identifier, 'exhibitions/artwork/12345');
   });
 
   test('Feral File /exhibitions/artwork/{hex-id} → ff-url (swapped-id form)', () => {
@@ -371,27 +370,27 @@ describe('parseFindInput', () => {
     if (r?.kind !== 'ff-url') {
       throw new Error('narrowing');
     }
-    assert.equal(r.urlKind, 'artwork');
-    assert.equal(r.identifier, 'f0240e04d64717e319584957f6a83954b029254ad1260b6320472ea8c0c5b1cf');
+    assert.equal(
+      r.identifier,
+      'exhibitions/artwork/f0240e04d64717e319584957f6a83954b029254ad1260b6320472ea8c0c5b1cf'
+    );
   });
 
-  test('Feral File /exhibitions/series/{slug} → ff-url kind, urlKind series', () => {
-    const r = parseFindInput('https://feralfile.com/exhibitions/series/some-slug');
-    assert.equal(r?.kind, 'ff-url');
-    if (r?.kind !== 'ff-url') {
-      throw new Error('narrowing');
-    }
-    assert.equal(r.urlKind, 'series');
-  });
-
-  test('Feral File /exhibitions/shows/{slug} → ff-url kind, urlKind show', () => {
-    const r = parseFindInput('https://feralfile.com/exhibitions/shows/some-slug');
-    assert.equal(r?.kind, 'ff-url');
-    if (r?.kind !== 'ff-url') {
-      throw new Error('narrowing');
-    }
-    assert.equal(r.urlKind, 'show');
-  });
+  for (const path of [
+    'exhibitions/series/some-slug',
+    'series/some-slug',
+    'exhibitions/shows/some-slug',
+    'artworks/abc12345',
+  ]) {
+    test(`Feral File /${path} → ff-url kind, identifier is the path`, () => {
+      const r = parseFindInput(`https://feralfile.com/${path}`);
+      assert.equal(r?.kind, 'ff-url');
+      if (r?.kind !== 'ff-url') {
+        throw new Error('narrowing');
+      }
+      assert.equal(r.identifier, path);
+    });
+  }
 
   test('empty input → null', () => {
     assert.equal(parseFindInput(''), null);
@@ -630,21 +629,21 @@ describe('parseFindInput - browsed supported website URLs', () => {
       url: 'https://feralfile.com/exhibitions/artwork/f0240e04d64717e319584957f6a83954b029254ad1260b6320472ea8c0c5b1cf',
       expected: {
         kind: 'ff-url',
-        urlKind: 'artwork',
-        identifier: 'f0240e04d64717e319584957f6a83954b029254ad1260b6320472ea8c0c5b1cf',
+        identifier:
+          'exhibitions/artwork/f0240e04d64717e319584957f6a83954b029254ad1260b6320472ea8c0c5b1cf',
       },
     },
     {
       site: 'Feral File',
       page: 'show',
       url: 'https://feralfile.com/exhibitions/shows/ex-nihilo-a3c',
-      expected: { kind: 'ff-url', urlKind: 'show', identifier: 'ex-nihilo-a3c' },
+      expected: { kind: 'ff-url', identifier: 'exhibitions/shows/ex-nihilo-a3c' },
     },
     {
       site: 'Feral File',
       page: 'series',
       url: 'https://feralfile.com/exhibitions/series/liminal-6jt?viewMode=Grid',
-      expected: { kind: 'ff-url', urlKind: 'series', identifier: 'liminal-6jt' },
+      expected: { kind: 'ff-url', identifier: 'exhibitions/series/liminal-6jt' },
     },
   ];
 
