@@ -823,6 +823,43 @@ describe('find command — links only the service can read', () => {
     assert.deepEqual(paths(), ['/work', '/tokens']);
   });
 
+  test('a Feral File series of editions builds the list /tokens reads off its page', async () => {
+    // /work names the first edition alone (no whole-series card), so the
+    // page's own DP-1 list is what the link means.
+    const link = 'https://feralfile.com/series/mock-editions';
+    handler = (call) => {
+      if (call.path === '/work') {
+        return workCard({ work: { series: 'Mock Editions' } });
+      }
+      return {
+        body: {
+          title: 'Mock Editions',
+          items: ['1', '2', '3'].map((tokenId) => ({
+            provenance: { contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId } },
+          })),
+        },
+      };
+    };
+    const result = await runFind([link], { stdin: 'n\n' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Build playlist with 3 tokens\?/);
+    assert.deepEqual(paths(), ['/work', '/tokens']);
+  });
+
+  for (const link of [
+    'https://feralfile.com/artworks/abc12345',
+    'https://feralfile.com/exhibitions/artwork/abc12345/',
+  ]) {
+    test(`a Feral File artwork link (${new URL(link).pathname}) builds its work, never the page list`, async () => {
+      handler = (call) =>
+        call.path === '/work' ? workCard() : { status: 500, body: { message: 'not asked' } };
+      const result = await runFind([link], { stdin: 'n\n' });
+      assert.equal(result.code, 0, result.stderr);
+      assert.match(result.stdout, /Build playlist with 1 token\?/);
+      assert.deepEqual(paths(), ['/work']);
+    });
+  }
+
   test('a Verse series /tokens cannot list falls back to the work /work named', async () => {
     const link = 'https://verse.works/series/mock-verse-series';
     handler = (call) =>

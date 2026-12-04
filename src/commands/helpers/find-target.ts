@@ -136,10 +136,11 @@ export async function resolveFindTarget(
 /**
  * isMembershipPage reports whether a link names a list of works whose exact
  * membership the shared library enumerates: a Verse series, an objkt
- * collection, a Feral File show or series. For these `/work` answers with one
- * representative work, and that work's Raster series (when Raster has one) is
- * not the page's list either, so membership is read from `/tokens`. A Verse
- * link with `?itemId=` names one piece of the series and is not a list.
+ * collection, any Feral File page but an artwork's (a series, a show). For
+ * these `/work` answers with one representative work, and that work's Raster
+ * series (when Raster has one) is not the page's list either, so membership
+ * is read from `/tokens`. A Verse link with `?itemId=` names one piece of the
+ * series and is not a list.
  *
  * @param input - The link as typed
  * @param parsed - parseFindInput's reading of it
@@ -150,10 +151,21 @@ function isMembershipPage(input: string, parsed: ParsedFindInput): boolean {
     return !/[?&]itemId=/.test(input);
   }
   if (parsed.kind === 'ff-url') {
-    return parsed.urlKind === 'show' || parsed.urlKind === 'series';
+    return !FERAL_FILE_ARTWORK_PATH.test(parsed.identifier);
   }
   return parsed.kind === 'objkt-collection';
 }
+
+/**
+ * FERAL_FILE_ARTWORK_PATH matches the two paths that name one Feral File
+ * artwork: the current `artworks/{id}` and the legacy
+ * `exhibitions/artwork/{id}` that redirects to it. The shared library reads
+ * any feralfile.com page from the DP-1 document it declares and no longer says
+ * which kind of page a link is (its `identifier` is the bare path), so `find`
+ * tells one artwork from a list (a series, a show) by that path, as
+ * ff-source-resolver-service does.
+ */
+const FERAL_FILE_ARTWORK_PATH = /^(?:exhibitions\/artwork|artworks)\/[A-Za-z0-9]+$/;
 
 /**
  * namesWholeSeries reports whether `/work` said the link itself is a whole
