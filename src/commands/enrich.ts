@@ -23,8 +23,33 @@ import { getTokenSource, isResolved } from '../utilities/token-source';
 interface EnrichOptions {
   output?: string;
   force: boolean;
-  assumeEthereum: boolean;
+  chainId?: string;
   verbose: boolean;
+}
+
+/**
+ * EVM_CHAIN_ID is the shape --chain-id accepts: a CAIP-2 `eip155` chain id
+ * with a decimal reference. It is stamped only onto `evm` contracts, so any
+ * other namespace would write a pair the DP-1 schema refuses.
+ */
+const EVM_CHAIN_ID = /^eip155:[1-9][0-9]*$/;
+
+/**
+ * parseChainIdOption validates --chain-id before anything is read or looked
+ * up, so a typo fails fast instead of being written into the playlist.
+ *
+ * @param value - The flag's raw value
+ * @returns The chain id, trimmed
+ * @throws Error naming the expected shape
+ */
+export function parseChainIdOption(value: string): string {
+  const trimmed = value.trim();
+  if (!EVM_CHAIN_ID.test(trimmed)) {
+    throw new Error(
+      `--chain-id must be an EVM CAIP-2 chain id such as eip155:1 (Ethereum) or eip155:8453 (Base), got "${value}"`
+    );
+  }
+  return trimmed;
 }
 
 /** The open file the atomic write drives. Structural, so a real `FileHandle` satisfies it. */
@@ -353,7 +378,10 @@ const SKIP_COPY: Record<SkippedItem['reason'], string> = {
   'already-labelled': 'already has a manifest (use --force to replace)',
   'external-ref': 'carries an external ref, which outranks an inline manifest',
   'no-provenance': 'no provenance.contract chain/address/tokenId to look up',
-  'ambiguous-chain': 'chain "evm" names a family; pass --assume-ethereum to assert the network',
+  'ambiguous-chain':
+    'chain "evm" names no network; pass --chain-id (e.g. eip155:1) to state it, or add provenance.contract.chainId',
+  'unsupported-network':
+    'its network is not one the token source can look up (Ethereum or Tezos mainnet)',
   // The lookup adapter keeps only resolved tokens, so there is no per-item
   // reason to relay here.
   'not-indexed': 'the token source returned nothing for it',
@@ -366,10 +394,11 @@ export const enrichCommand = new Command('enrich')
   .option('-o, --output <filename>', 'Write here instead of overwriting the input')
   .option('--force', 'Replace manifests that already exist', false)
   .option(
-    '--assume-ethereum',
-    'Treat DP-1 "evm" coordinates as Ethereum. Without this they are skipped, ' +
-      'because "evm" names a family and the wrong member yields another artwork.',
-    false
+    '--chain-id <caip2>',
+    'Network of every "evm" contract that names none, e.g. eip155:1. It is written into ' +
+      'those contracts (DP-1 v1.2.0 chainId). Without it they are skipped, because "evm" ' +
+      'names a family and the wrong network yields another artwork.',
+    parseChainIdOption
   )
   .option('-v, --verbose', 'Show detailed output', false)
   .action(async (file: string, options: EnrichOptions) => {
@@ -418,7 +447,7 @@ export const enrichCommand = new Command('enrich')
 
       const result = await enrichPlaylistManifests(playlist, lookup, {
         force: options.force,
-        assumeEthereum: options.assumeEthereum,
+        chainId: options.chainId,
         onProgress,
       });
       if (printedProgress) {
@@ -426,23 +455,26 @@ export const enrichCommand = new Command('enrich')
       }
 
       // Said before anything is written, so an operator who did not mean to
-      // assert the network still has the file they started with.
-      if (result.assumedEthereum > 0) {
+      // state the network still has the file they started with.
+      if (result.stampedChainId > 0) {
         console.log(
           chalk.yellow(
-            `\n  ${result.assumedEthereum} coordinate(s) gave chain "evm" and were looked up on` +
-              `\n  Ethereum because --assume-ethereum was passed. An L2 work sharing an` +
-              `\n  address and token id with an Ethereum one would take the wrong metadata.`
+            `\n  ${result.stampedChainId} "evm" contract(s) named no network and now say` +
+              `\n  chainId ${options.chainId}, as --chain-id stated. That is a claim about` +
+              `\n  the artwork's identity; check it before you sign.`
           )
         );
       }
 
       const destination = options.output ?? file;
+      // A --chain-id stamp is a change too: it is the migration this flag
+      // exists for, so it is written even when no manifest was attached.
       // --output names a file the caller expects to find afterwards, so it is
       // written even when nothing was enriched. Overwriting the input on a
       // no-op would be pure risk for no gain, so that case still writes
       // nothing.
-      const shouldWrite = result.enriched > 0 || options.output !== undefined;
+      const shouldWrite =
+        result.enriched > 0 || result.stampedChainId > 0 || options.output !== undefined;
       if (shouldWrite) {
         // Re-validate the enriched candidate. An inline manifest is schema-
         // checked the same way a fetched one is (playlists extension §3.6), so

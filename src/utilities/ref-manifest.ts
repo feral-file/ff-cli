@@ -22,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import { MetadataBuilder, RefManifestBuilder, type RefManifest } from 'dp1-js';
 import * as logger from '../logger';
+import { isPreChainIdNetwork, networkOfToken } from './chain-id';
 
 /**
  * TokenLike is the structural intersection of the two internal token shapes in
@@ -33,6 +34,8 @@ import * as logger from '../logger';
  */
 export interface TokenLike {
   chain?: string;
+  /** The network the provider recorded, as CAIP-2 (see chain-id.ts). */
+  caip2Chain?: string;
   contractAddress?: string;
   tokenId?: string | number;
   name?: string;
@@ -220,12 +223,19 @@ export function buildInlineManifestForToken(
  * namespace prefix is load-bearing: nft-indexer.js derives the PlaylistItem id
  * from the bare `${contract}-${tokenId}` string, and a consumer keying a
  * manifest cache must never alias a playlist-item cache.
+ *
+ * The network segment is the caller's chain name for Ethereum and Tezos
+ * mainnet, as before DP-1 v1.2.0, so published manifest ids stay put; any
+ * other network uses its chainId, so `ethereum` (a label owner lookups put on
+ * every non-KT address) can never make two networks share one manifest id.
  */
 function manifestId(token: TokenLike, sourceUrl: string): string {
   const contract = text(token.contractAddress);
   const tokenId = text(String(token.tokenId ?? ''));
   if (contract && tokenId) {
-    return uuidFromSeed(`${ID_NAMESPACE}:${text(token.chain)}:${contract}:${tokenId}`);
+    const chainId = networkOfToken(token);
+    const network = isPreChainIdNetwork(chainId) ? text(token.chain) : chainId;
+    return uuidFromSeed(`${ID_NAMESPACE}:${network}:${contract}:${tokenId}`);
   }
   // Off-indexer tokens (caller-supplied objects) have no coordinates; the
   // source URL is the only stable identity available.

@@ -107,7 +107,7 @@ function hit(seen: TokenCoordinate[][] = []) {
 describe('enrichPlaylistManifests', () => {
   test('attaches a manifest to an item that has none', async () => {
     const playlist = playlistOf(item());
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
     assert.equal(result.skipped.length, 0);
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
@@ -118,7 +118,7 @@ describe('enrichPlaylistManifests', () => {
   test('leaves source, duration and id untouched', async () => {
     const playlist = playlistOf(item());
     const before = JSON.parse(JSON.stringify(playlist.items?.[0]));
-    await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     const after = playlist.items?.[0] ?? {};
     for (const field of ['id', 'title', 'source', 'duration'] as const) {
       assert.deepEqual(after[field], before[field], `${field} must not change`);
@@ -129,21 +129,21 @@ describe('enrichPlaylistManifests', () => {
   // title would change the displayed label while item.title looked preserved.
   test("keeps the curator's title as the manifest title", async () => {
     const playlist = playlistOf(item({ title: 'Pre-Process' }));
-    await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     assert.equal(metadata.title, 'Pre-Process', 'indexer title must not win');
   });
 
   test('uses the indexer title when the item has none', async () => {
     const playlist = playlistOf(item({ title: '' }));
-    await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     assert.equal(metadata.title, 'Pre-Process #0');
   });
 
   test('does not mutate the manifest object the lookup returned', async () => {
     const playlist = playlistOf(item({ title: 'Curator Title' }));
-    await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(MANIFEST.metadata.title, 'Pre-Process #0', 'shared object was mutated');
   });
 
@@ -156,7 +156,7 @@ describe('enrichPlaylistManifests', () => {
     );
     // Only B resolves; the array comes back with one entry, not two.
     const lookup = indexerReturning({ '2': { manifest: manifestNamed('B work', 'Artist B') } });
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
     assert.equal(playlist.items?.[0].inlineManifest, undefined, 'A must stay unlabelled');
     const bMeta = playlist.items?.[1].inlineManifest?.metadata as Record<string, unknown>;
@@ -176,7 +176,7 @@ describe('enrichPlaylistManifests', () => {
         provenance: provenance(token.contractAddress, token.tokenId, 'evm'),
         inlineManifest: manifestNamed(`work ${token.tokenId}`, `Artist ${token.tokenId}`),
       }));
-    await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     const a = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     const b = playlist.items?.[1].inlineManifest?.metadata as Record<string, unknown>;
     assert.deepEqual(a.artists, [{ name: 'Artist 1', id: '' }]);
@@ -190,14 +190,14 @@ describe('enrichPlaylistManifests', () => {
     const lookup = indexerReturning({
       '1': { manifest: MANIFEST, address: '0xABCDEFabcdefABCDEFabcdefABCDEFabcdefABCD' },
     });
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
   });
 
   test('drops a response that carries no usable provenance', async () => {
     const playlist = playlistOf(item());
     const lookup = async (): Promise<IndexerItem[]> => [{ inlineManifest: MANIFEST }];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'not-indexed');
   });
@@ -207,7 +207,7 @@ describe('enrichPlaylistManifests', () => {
   test('treats an item with an external ref as already labelled', async () => {
     const playlist = playlistOf(item({ ref: 'https://example.com/manifest.json' }));
     playlist.signatures = [{ alg: 'ed25519' }];
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit());
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'external-ref');
     assert.equal(playlist.items?.[0].inlineManifest, undefined);
@@ -220,7 +220,7 @@ describe('enrichPlaylistManifests', () => {
     );
     const result = await enrichPlaylistManifests(playlist, hit(), {
       force: true,
-      assumeEthereum: true,
+      chainId: 'eip155:1',
     });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'external-ref');
@@ -230,7 +230,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('an empty ref string does not count as a reference', async () => {
     const playlist = playlistOf(item({ ref: '   ' }));
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
   });
 
@@ -242,7 +242,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'b', title: 'B', provenance: provenance('0xbbb', '2') }),
       item({ id: 'c', title: 'C', provenance: provenance('0xAAA', '1') })
     );
-    const result = await enrichPlaylistManifests(playlist, hit(seen), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(seen), { chainId: 'eip155:1' });
     assert.equal(seen[0].length, 2, 'the repeated coordinate must be looked up once');
     assert.equal(result.enriched, 3, 'every copy still gets the manifest');
     assert.ok(playlist.items?.[0].inlineManifest);
@@ -257,7 +257,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'a', title: 'Curator A', provenance: provenance('0xaaa', '1') }),
       item({ id: 'b', title: 'Curator B', provenance: provenance('0xaaa', '1') })
     );
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 2);
     const a = playlist.items?.[0].inlineManifest as Record<string, unknown>;
     const b = playlist.items?.[1].inlineManifest as Record<string, unknown>;
@@ -269,8 +269,8 @@ describe('enrichPlaylistManifests', () => {
   test('derives the same manifest id across runs for the same title', async () => {
     const first = playlistOf(item({ title: 'Stable' }));
     const second = playlistOf(item({ title: 'Stable' }));
-    await enrichPlaylistManifests(first, hit(), { assumeEthereum: true });
-    await enrichPlaylistManifests(second, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(first, hit(), { chainId: 'eip155:1' });
+    await enrichPlaylistManifests(second, hit(), { chainId: 'eip155:1' });
     const a = first.items?.[0].inlineManifest as Record<string, unknown>;
     const b = second.items?.[0].inlineManifest as Record<string, unknown>;
     assert.equal(a.id, b.id, 'ids must be deterministic, not random');
@@ -282,8 +282,8 @@ describe('enrichPlaylistManifests', () => {
     // payloads never collide.
     const first = playlistOf(item({ title: 'Pre-Process #0' }));
     const second = playlistOf(item({ title: 'Pre-Process #0' }));
-    await enrichPlaylistManifests(first, hit(), { assumeEthereum: true });
-    await enrichPlaylistManifests(second, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(first, hit(), { chainId: 'eip155:1' });
+    await enrichPlaylistManifests(second, hit(), { chainId: 'eip155:1' });
     const a = first.items?.[0].inlineManifest as Record<string, unknown>;
     const b = second.items?.[0].inlineManifest as Record<string, unknown>;
     assert.equal(a.id, b.id);
@@ -299,7 +299,7 @@ describe('enrichPlaylistManifests', () => {
       // Resolved, but the indexer had only a title, so no manifest was built.
       { provenance: provenance('0xaaa', '1', 'evm') },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'no-metadata');
     assert.equal(result.skipped[1].reason, 'not-indexed');
@@ -323,7 +323,7 @@ describe('enrichPlaylistManifests', () => {
         },
       },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
     const meta = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     const thumbs = meta.thumbnails as { default: { uri: string } };
@@ -335,7 +335,7 @@ describe('enrichPlaylistManifests', () => {
     const lookup = async (): Promise<IndexerItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: 'https://cdn.example/still.png' },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1, 'an empty tile is worth a thumbnail-only manifest');
     const meta = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     assert.equal(
@@ -350,7 +350,7 @@ describe('enrichPlaylistManifests', () => {
     const lookup = async (): Promise<IndexerItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: shared },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'no-metadata');
   });
@@ -370,7 +370,7 @@ describe('enrichPlaylistManifests', () => {
         },
       },
     ];
-    await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     const meta = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     assert.equal(
       (meta.thumbnails as { default: { uri: string } }).default.uri,
@@ -383,7 +383,7 @@ describe('enrichPlaylistManifests', () => {
     const lookup = async (): Promise<IndexerItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: 'ipfs://QmSomething' },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0, 'ipfs is not resolvable by the display path');
   });
 
@@ -403,18 +403,97 @@ describe('enrichPlaylistManifests', () => {
         },
       },
     ];
-    await enrichPlaylistManifests(withStill, lookup, { assumeEthereum: true });
+    await enrichPlaylistManifests(withStill, lookup, { chainId: 'eip155:1' });
     const m = withStill.items?.[0].inlineManifest as Record<string, unknown>;
     assert.notEqual(m.id, 'ref-shared', 'recovered content must not keep the shared id');
   });
 
-  test('reports how many coordinates were assumed to be Ethereum', async () => {
+  // DP-1 v1.2.0 §6: --chain-id is written into every evm contract that names
+  // no network, and only those. The count is what the command reports.
+  test('stamps --chain-id into evm contracts that name no network, and only those', async () => {
+    const declared = provenance('0xbbb', '2', 'evm');
+    (declared.contract as Record<string, unknown>).chainId = 'eip155:1';
     const playlist = playlistOf(
       item({ id: 'a', provenance: provenance('0xaaa', '1', 'evm') }),
-      item({ id: 'b', provenance: provenance('KT1abc', '2', 'tezos') })
+      item({ id: 'b', provenance: declared }),
+      item({ id: 'c', provenance: provenance('KT1abc', '3', 'tezos') }),
+      item({
+        id: 'd',
+        provenance: provenance('0xddd', '4', 'evm'),
+        ref: 'https://example.com/m.json',
+      })
     );
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
-    assert.equal(result.assumedEthereum, 1, 'only the evm coordinate is ambiguous');
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
+    const chainIdOf = (i: number) => playlist.items?.[i].provenance?.contract?.chainId;
+    assert.equal(result.stampedChainId, 2, 'the bare evm item and the ref-backed one');
+    assert.equal(chainIdOf(0), 'eip155:1');
+    assert.equal(chainIdOf(1), 'eip155:1', 'a declared network is left as written');
+    assert.equal(chainIdOf(2), undefined, 'tezos is not evm and is not stamped');
+    assert.equal(chainIdOf(3), 'eip155:1', 'stamping is a migration, not limited to lookups');
+  });
+
+  test('a stamp alone invalidates the signature', async () => {
+    const playlist = playlistOf(item({ inlineManifest: MANIFEST }));
+    playlist.signatures = [{ alg: 'ed25519' }];
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
+    assert.equal(result.enriched, 0);
+    assert.equal(result.stampedChainId, 1);
+    assert.equal(result.signatureInvalidated, true);
+    assert.equal(playlist.signatures, undefined);
+  });
+
+  test('an evm item that declares Ethereum mainnet needs no --chain-id', async () => {
+    const declared = provenance('0xaaa', '1', 'evm');
+    (declared.contract as Record<string, unknown>).chainId = 'eip155:1';
+    const playlist = playlistOf(item({ provenance: declared }));
+    const seen: TokenCoordinate[][] = [];
+    const result = await enrichPlaylistManifests(playlist, hit(seen));
+    assert.equal(result.enriched, 1);
+    assert.equal(result.stampedChainId, 0);
+    assert.equal(seen[0][0].chain, 'ethereum');
+  });
+
+  // The token sources reach Ethereum and Tezos mainnet only. Looking a Base
+  // work up on Ethereum is exactly the wrong-artwork failure DP-1 v1.2.0 exists
+  // to prevent, so it is reported, not attempted.
+  test('does not look up a network the token source cannot reach', async () => {
+    const onBase = provenance('0xaaa', '1', 'evm');
+    (onBase.contract as Record<string, unknown>).chainId = 'eip155:8453';
+    const playlist = playlistOf(item({ provenance: onBase }));
+    let called = false;
+    const result = await enrichPlaylistManifests(playlist, async () => {
+      called = true;
+      return [];
+    });
+    assert.equal(called, false);
+    assert.equal(result.skipped[0].reason, 'unsupported-network');
+  });
+
+  test('never attaches a mainnet answer to the same coordinate on another network', async () => {
+    const onMainnet = provenance('0xaaa', '1', 'evm');
+    (onMainnet.contract as Record<string, unknown>).chainId = 'eip155:1';
+    const onBase = provenance('0xaaa', '1', 'evm');
+    (onBase.contract as Record<string, unknown>).chainId = 'eip155:8453';
+    const playlist = playlistOf(
+      item({ id: 'main', provenance: onMainnet }),
+      item({ id: 'base', provenance: onBase })
+    );
+    const result = await enrichPlaylistManifests(playlist, hit());
+    assert.equal(result.enriched, 1);
+    assert.ok(playlist.items?.[0].inlineManifest, 'mainnet item is enriched');
+    assert.equal(playlist.items?.[1].inlineManifest, undefined, 'base item is not');
+  });
+
+  test('correlates a response that names its network', async () => {
+    const playlist = playlistOf(item({ provenance: provenance('0xaaa', '1', 'evm') }));
+    const response = provenance('0xAAA', '1', 'evm');
+    (response.contract as Record<string, unknown>).chainId = 'eip155:1';
+    const result = await enrichPlaylistManifests(
+      playlist,
+      async () => [{ provenance: response, inlineManifest: MANIFEST }],
+      { chainId: 'eip155:1' }
+    );
+    assert.equal(result.enriched, 1);
   });
 
   // The indexer prefers animation_url over image_url, so its source is often
@@ -427,7 +506,7 @@ describe('enrichPlaylistManifests', () => {
       const lookup = async (): Promise<IndexerItem[]> => [
         { provenance: provenance('0xabc', '1', 'evm'), source },
       ];
-      const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+      const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
       assert.equal(result.enriched, 0, `${source} is a source, not a still`);
       assert.equal(result.skipped[0].reason, 'no-metadata');
     }
@@ -444,7 +523,7 @@ describe('enrichPlaylistManifests', () => {
       const lookup = async (): Promise<IndexerItem[]> => [
         { provenance: provenance('0xabc', '1', 'evm'), still },
       ];
-      const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+      const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
       assert.equal(result.enriched, 1, `${still} should enrich`);
       const meta = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
       assert.equal((meta.thumbnails as { default: { uri: string } }).default.uri, still);
@@ -470,7 +549,7 @@ describe('enrichPlaylistManifests', () => {
         },
       },
     ];
-    await enrichPlaylistManifests(playlist, lookup, { force: true, assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, lookup, { force: true, chainId: 'eip155:1' });
     const m = playlist.items?.[0].inlineManifest as Record<string, unknown>;
     assert.notEqual(m.id, 'ref-shared', 'a changed artist must change the cache identity');
   });
@@ -487,7 +566,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('enriches an evm coordinate once the network is asserted', async () => {
     const playlist = playlistOf(item());
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
   });
 
@@ -515,7 +594,7 @@ describe('enrichPlaylistManifests', () => {
         provenance: { type: 'onChain', contract: { chain: 'evm', address: '0xbbb', tokenId: '2' } },
       })
     );
-    await enrichPlaylistManifests(playlist, hit(seen), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(seen), { chainId: 'eip155:1' });
     const [first, second] = seen[0];
     assert.equal(first.standard, 'erc1155', 'the assertion rides the coordinate, normalized');
     assert.equal('standard' in second, false, 'no assertion, no key: detection decides');
@@ -540,7 +619,7 @@ describe('enrichPlaylistManifests', () => {
           inlineManifest: manifestNamed('The 1155', 'Someone'),
         }));
     };
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(seen[0].length, 2, 'two standards are two lookups, not one');
     assert.equal(result.enriched, 1);
     assert.equal(playlist.items?.[0].inlineManifest, undefined, 'the 721 item got nothing');
@@ -567,7 +646,7 @@ describe('enrichPlaylistManifests', () => {
         },
       })
     );
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 2, 'erc721 and fa2 are what detection answers');
   });
 
@@ -579,7 +658,7 @@ describe('enrichPlaylistManifests', () => {
     const lookup = async (): Promise<IndexerItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), title: 'Pre-Process #0' },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
     const manifest = playlist.items?.[0].inlineManifest as Record<string, unknown>;
     assert.equal((manifest.metadata as { title: string }).title, 'Pre-Process #0');
@@ -591,7 +670,7 @@ describe('enrichPlaylistManifests', () => {
     const lookup = async (): Promise<IndexerItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), title: 'Pre-Process #0' },
     ];
-    const result = await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'no-metadata');
   });
@@ -605,7 +684,7 @@ describe('enrichPlaylistManifests', () => {
         still: 'https://cdn.example/still.png',
       },
     ];
-    await enrichPlaylistManifests(playlist, lookup, { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     const meta = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
     assert.equal(meta.title, 'Pre-Process #0');
   });
@@ -613,7 +692,7 @@ describe('enrichPlaylistManifests', () => {
   test('skips an item that already carries a manifest', async () => {
     const existing = manifestNamed('hand written', 'Someone');
     const playlist = playlistOf(item({ inlineManifest: existing }));
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.deepEqual(playlist.items?.[0].inlineManifest, existing);
     assert.equal(result.skipped[0].reason, 'already-labelled');
@@ -623,7 +702,7 @@ describe('enrichPlaylistManifests', () => {
     const playlist = playlistOf(item({ inlineManifest: { id: 'stale' } }));
     const result = await enrichPlaylistManifests(playlist, hit(), {
       force: true,
-      assumeEthereum: true,
+      chainId: 'eip155:1',
     });
     assert.equal(result.enriched, 1);
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
@@ -632,7 +711,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('skips an item with no provenance rather than guessing', async () => {
     const playlist = playlistOf(item({ provenance: undefined }));
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'no-provenance');
     assert.equal(playlist.items?.[0].inlineManifest, undefined);
@@ -642,20 +721,20 @@ describe('enrichPlaylistManifests', () => {
     const playlist = playlistOf(
       item({ provenance: { contract: { chain: 'evm', address: '0xabc' } } })
     );
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.skipped[0].reason, 'no-provenance');
   });
 
   test("translates the DP-1 chain name into the indexer's", async () => {
     const seen: TokenCoordinate[][] = [];
-    await enrichPlaylistManifests(playlistOf(item()), hit(seen), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlistOf(item()), hit(seen), { chainId: 'eip155:1' });
     assert.equal(seen[0][0].chain, 'ethereum');
   });
 
   test('passes an unaliased chain through untranslated', async () => {
     const seen: TokenCoordinate[][] = [];
     const playlist = playlistOf(item({ provenance: provenance('KT1abc', '7', 'tezos') }));
-    await enrichPlaylistManifests(playlist, hit(seen), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(seen), { chainId: 'eip155:1' });
     assert.equal(seen[0][0].chain, 'tezos');
   });
 
@@ -666,7 +745,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'b', provenance: provenance('0xbbb', '2') }),
       item({ id: 'c', provenance: provenance('0xccc', '3') })
     );
-    await enrichPlaylistManifests(playlist, hit(seen), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(seen), { chainId: 'eip155:1' });
     assert.equal(seen.length, 1, 'one call, not one per item');
     assert.equal(seen[0].length, 3);
   });
@@ -674,7 +753,7 @@ describe('enrichPlaylistManifests', () => {
   test('drops the v1.1.0 signature envelope when the document changed', async () => {
     const playlist = playlistOf(item());
     playlist.signatures = [{ alg: 'ed25519' }];
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.signatureInvalidated, true);
     assert.equal(playlist.signatures, undefined);
   });
@@ -683,7 +762,7 @@ describe('enrichPlaylistManifests', () => {
   test('drops the legacy flat signature when the document changed', async () => {
     const playlist = playlistOf(item());
     playlist.signature = 'ed25519:deadbeef';
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.signatureInvalidated, true);
     assert.equal(playlist.signature, undefined);
   });
@@ -692,7 +771,7 @@ describe('enrichPlaylistManifests', () => {
     const playlist = playlistOf(item());
     playlist.signature = 'ed25519:deadbeef';
     playlist.signatures = [{ alg: 'ed25519' }];
-    await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(playlist.signature, undefined);
     assert.equal(playlist.signatures, undefined);
   });
@@ -702,7 +781,7 @@ describe('enrichPlaylistManifests', () => {
     const playlist = playlistOf(item({ inlineManifest: MANIFEST }));
     playlist.signatures = signatures;
     playlist.signature = 'ed25519:deadbeef';
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit());
     assert.equal(result.signatureInvalidated, false);
     assert.deepEqual(playlist.signatures, signatures);
     assert.equal(playlist.signature, 'ed25519:deadbeef');
@@ -720,7 +799,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('tolerates a playlist whose items array is absent', async () => {
     const playlist = { dpVersion: '1.1.0' } as Dp1Playlist;
-    const result = await enrichPlaylistManifests(playlist, hit(), { assumeEthereum: true });
+    const result = await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped.length, 0);
   });
