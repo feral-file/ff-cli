@@ -145,8 +145,9 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
   - When the source resolver refuses or cannot be reached, `find` continues without it: one token instead of the whole series, and a wallet's holdings instead of an artist's works (see the Source resolver section of CONFIGURATION.md).
   - Without a terminal, pass `-y`: a question with no terminal to answer it fails with exit 1 and names the flag, rather than waiting or exiting 0 with nothing built
 - `enrich <file>` – Add missing artist, title, and thumbnail metadata to a playlist that already exists. Resolves each item by its `provenance.contract` and writes an inline Ref Manifest; `source`, `duration`, `title`, and `id` are never touched. Drops the signature when it changes anything, so re-sign afterwards. With the opt-in Raster token source no still image is supplied, so `enrich` adds artist and description but no thumbnail; thumbnails come from the default indexer source
-  - DP-1 `evm` names a chain family rather than a network, so those items are skipped unless `--assume-ethereum` asserts which one they are. Getting that wrong attaches another artwork's metadata
-  - Options: `-o, --output <file>`, `--force` (replace existing manifests), `--assume-ethereum`, `-v, --verbose`
+  - DP-1 `evm` names a chain family rather than a network. An item whose contract carries `chainId` (DP-1 v1.2.0) is looked up on that network; an `evm` contract without one is skipped unless `--chain-id <caip2>` states the network, which is then written into those contracts. Getting that wrong attaches another artwork's metadata
+  - Only Ethereum and Tezos mainnet can be looked up; items on another network are reported, not looked up elsewhere
+  - Options: `-o, --output <file>`, `--force` (replace existing manifests), `--chain-id <caip2>` (e.g. `eip155:1`), `-v, --verbose`
 - `publish <file>` – Publish a playlist to a feed server (runs `verify` before upload and rejects unsigned or broken playlists)
   - Options: `-s, --server <index>` (server index if multiple configured), `--replace` (replace the playlist already stored under this document id instead of creating a new one), `-k, --key <privateKey>` (signs the replace authorization; `--replace` only), `--key-file <path>` (the same key, read from a file)
   - `--key` and `--key-file` are both refused on a plain `publish`, which signs nothing at request time — it uploads the `signatures[]` envelope the document already carries. Sign the file with `ff-cli sign --key-file` instead
@@ -244,18 +245,23 @@ image, video, or SVG source, but not from a live HTML work.
 File indexer by default), keyed on each item's `provenance.contract`:
 
 ```bash
-ff-cli enrich playlist.json --assume-ethereum
-ff-cli enrich playlist.json --assume-ethereum -o labelled.json
-ff-cli enrich playlist.json --assume-ethereum --force   # replace existing manifests
+ff-cli enrich playlist.json
+ff-cli enrich playlist.json --chain-id eip155:1 -o labelled.json
+ff-cli enrich playlist.json --chain-id eip155:1 --force   # replace existing manifests
 ```
 
-`--assume-ethereum` is needed for most playlists. DP-1 records an EVM
-coordinate as `chain: "evm"`, which names Ethereum, Polygon, Arbitrum,
-Optimism, Base and Zora alike, and the token source's answer collapses back to
-the same word. Enrichment will not pick one for you, because the wrong member
-returns a different artwork's artist and still — into a document you then sign.
+DP-1 records an EVM contract as `chain: "evm"`, which names Ethereum, Polygon,
+Arbitrum, Optimism, Base and Zora alike. Since DP-1 v1.2.0 a contract names its
+network in `provenance.contract.chainId` (`eip155:1` for Ethereum), and
+playlists ff-cli builds carry it. Older playlists do not, and enrichment will
+not pick a network for you, because the wrong one returns a different artwork's
+artist and still — into a document you then sign. `--chain-id` is your
+statement of the network for every `evm` contract that names none. It is
+written into those contracts as `chainId`, so the playlist states its network
+from then on.
 
-It writes `inlineManifest` and nothing else. Items with no
+It writes `inlineManifest` (and, with `--chain-id`, `chainId` on contracts
+that had none) and nothing else. Items with no
 `provenance.contract` chain, address, and token id cannot be looked up and are
 reported rather than guessed at, and items carrying an external `ref` are left
 alone because `ref` outranks an inline manifest at the device. The playlist is
@@ -264,7 +270,7 @@ changes the document, so the signature is removed and the playlist must be
 re-signed before displaying:
 
 ```bash
-ff-cli enrich playlist.json --assume-ethereum && ff-cli sign playlist.json
+ff-cli enrich playlist.json --chain-id eip155:1 && ff-cli sign playlist.json
 ```
 
 That role is fine for casting. Use `ff-cli sign playlist.json -r curator` if the enriched playlist is

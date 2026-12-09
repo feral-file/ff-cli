@@ -10,6 +10,7 @@
 
 import { TOKENS_TIMEOUT_MS, serviceRequest, serviceResponse } from './source-resolver-client';
 import * as logger from '../logger';
+import { ETHEREUM_MAINNET, TEZOS_MAINNET } from './chain-id';
 import type { RasterToken } from './token-source-raster';
 
 /** The chains a service record can name. Only the first two are buildable. */
@@ -207,7 +208,9 @@ export interface PageTokens {
 
 /** PlaylistItemProvenance is the part of a `/tokens` playlist item that names its token. */
 interface PlaylistItemProvenance {
-  provenance?: { contract?: { chain?: string; address?: string; tokenId?: string } };
+  provenance?: {
+    contract?: { chain?: string; chainId?: string; address?: string; tokenId?: string };
+  };
 }
 
 /** TokensPlaylist is the part of a `/tokens` playlist this module reads. */
@@ -319,6 +322,14 @@ async function requestPageTokens(input: string): Promise<PageAnswer> {
  * playlistCoords reads each item's `provenance.contract` as Ethereum or Tezos
  * coordinates, skipping items on other chains or without a full contract.
  *
+ * A declared `chainId` (DP-1 v1.2.0 §6) decides: Ethereum and Tezos mainnet
+ * are read, any other network is skipped, because the lookups that follow
+ * can only reach those two. A contract with no chainId is the service's own
+ * pre-v1.2.0 answer to a mainnet query, so `evm` there is read as Ethereum:
+ * the §6 legacy heuristic, used only to choose what to look up. The items
+ * built from the lookup take their network from the provider's row, never
+ * from this guess.
+ *
  * @param playlist - The `/tokens` playlist
  * @returns The coordinates, in item order
  */
@@ -326,6 +337,10 @@ function playlistCoords(playlist: TokensPlaylist | null): TokenRef[] {
   const coords: TokenRef[] = [];
   for (const item of playlist?.items ?? []) {
     const contract = item.provenance?.contract;
+    const declared = contract?.chainId;
+    if (declared && declared !== ETHEREUM_MAINNET && declared !== TEZOS_MAINNET) {
+      continue;
+    }
     const chain = contract?.chain === 'evm' ? 'ethereum' : contract?.chain;
     if ((chain === 'ethereum' || chain === 'tezos') && contract?.address && contract?.tokenId) {
       coords.push({ chain, contract: contract.address, tokenId: contract.tokenId });

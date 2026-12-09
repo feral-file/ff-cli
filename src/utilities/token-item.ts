@@ -12,9 +12,14 @@
  *
  * Invariants that must not change without a migration of existing playlists:
  *   - the item id is sha256(`${contractAddress}-${tokenId}`) formatted as a
- *     UUID, so the same token always yields the same id across vendors;
+ *     UUID for Ethereum and Tezos mainnet (and a token with no known network),
+ *     so the same token always yields the same id across vendors and across
+ *     the DP-1 v1.2.0 change; any other network prefixes its chainId, so two
+ *     networks never share an id (see itemIdFor and chain-id.ts);
  *   - provenance.contract.chain comes from the row's CAIP-2 chain when the
  *     row has one, and only falls back to the caller's chain name otherwise;
+ *   - provenance.contract.chainId (DP-1 v1.2.0 §6) names the network the same
+ *     way, and is left out rather than guessed when the network is unknown;
  *   - the inline manifest id is derived from the token coordinate by
  *     ref-manifest.ts, independent of which vendor supplied the metadata.
  */
@@ -28,6 +33,7 @@ import {
   type TokenStandard,
 } from 'dp1-js';
 import * as logger from '../logger';
+import { chainIdForToken, isPreChainIdNetwork, networkOfToken } from './chain-id';
 import { buildInlineManifestForToken } from './ref-manifest';
 
 // playlist-builder.js is still CommonJS; require keeps interop simple, the
@@ -315,17 +321,40 @@ export function getBestMediaUrl(
 }
 
 /**
+ * tokenChainId names the token's network for `provenance.contract.chainId`.
+ *
+ * @param token - Token in the internal standard format
+ * @returns The CAIP-2 chain id, or undefined when the network is unknown
+ */
+export function tokenChainId(
+  token: Pick<StandardToken, 'caip2Chain' | 'chain'>
+): string | undefined {
+  return chainIdForToken(token, resolveDp1Chain(token));
+}
+
+/**
  * itemIdFor derives the deterministic DP-1 item id for a token coordinate.
  *
  * sha256 of `${contractAddress}-${tokenId}` formatted UUID-style. This is a
  * cross-vendor contract: a playlist built from the indexer and one built from
  * Raster must carry the same id for the same token.
  *
- * @param token - Token coordinate
+ * A token is identified by its network as well as its address and token id
+ * (DP-1 v1.2.0 §6). Ethereum and Tezos mainnet keep the bare formula, because
+ * every id ff-cli published before v1.2.0 was on one of them and those ids
+ * must not change (the owner chose this over a migration); every other
+ * network hashes `${chainId}:${contractAddress}-${tokenId}`, so a work on Base
+ * and one on Ethereum at the same address and token id get different ids.
+ *
+ * @param token - Token coordinate, with its network when known
  * @returns UUID-formatted id
  */
-export function itemIdFor(token: Pick<StandardToken, 'contractAddress' | 'tokenId'>): string {
-  const idSource = `${token.contractAddress}-${token.tokenId}`;
+export function itemIdFor(
+  token: Pick<StandardToken, 'contractAddress' | 'tokenId' | 'caip2Chain' | 'chain'>
+): string {
+  const chainId = networkOfToken(token);
+  const coordinate = `${token.contractAddress}-${token.tokenId}`;
+  const idSource = isPreChainIdNetwork(chainId) ? coordinate : `${chainId}:${coordinate}`;
   const hash = createHash('sha256').update(idSource).digest('hex');
   return `${hash.substr(0, 8)}-${hash.substr(8, 4)}-${hash.substr(12, 4)}-${hash.substr(16, 4)}-${hash.substr(20, 12)}`;
 }
@@ -406,24 +435,27 @@ export function convertToDP1Item(tokenData: TokenData, duration?: number): Dp1It
   }
 
   // Build via dp1-js PlaylistItemBuilder so leaf blocks match the DP-1 AJV schema.
+  const contract = new ContractBuilder()
+    // resolveDp1Chain and the standard helpers only ever return members
+    // of the dp1-js unions, so the casts narrow rather than lie.
+    .chain(resolveDp1Chain(token) as Chain)
+    .standard(
+      (token.standard || detectTokenStandard(token.chain, token.contractAddress)) as TokenStandard
+    )
+    .address(token.contractAddress)
+    .tokenId(String(token.tokenId));
+  // DP-1 v1.2.0 §6: name the network whenever it is known. Leaving it out is
+  // the honest answer for an unknown network; consumers read that as
+  // "unspecified", never as Ethereum mainnet.
+  const chainId = tokenChainId(token);
+  if (chainId) {
+    contract.chainId(chainId as `${string}:${string}`);
+  }
   const itemBuilder = new PlaylistItemBuilder()
     .id(itemIdFor(token))
     .source(sourceUrl)
     .license('open')
-    .provenance(
-      new ProvenanceBuilder().type('onChain').contract(
-        new ContractBuilder()
-          // resolveDp1Chain and the standard helpers only ever return members
-          // of the dp1-js unions, so the casts narrow rather than lie.
-          .chain(resolveDp1Chain(token) as Chain)
-          .standard(
-            (token.standard ||
-              detectTokenStandard(token.chain, token.contractAddress)) as TokenStandard
-          )
-          .address(token.contractAddress)
-          .tokenId(String(token.tokenId))
-      )
-    );
+    .provenance(new ProvenanceBuilder().type('onChain').contract(contract));
 
   if (token.name) {
     itemBuilder.title(token.name);

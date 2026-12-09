@@ -242,7 +242,7 @@ title-only on the FF1 tombstone, and shows empty tiles in the app for every
 live HTML work. `enrich` repairs it in place.
 
 ```bash
-ff-cli enrich playlist.json --assume-ethereum
+ff-cli enrich playlist.json --chain-id eip155:1
 ```
 
 ```text
@@ -254,12 +254,14 @@ Enrich playlist
   Output: playlist.json
 ```
 
-`--assume-ethereum` is the operator's assertion that the playlist's `evm`
-coordinates are Ethereum. DP-1 records every EVM network as `chain: "evm"`,
-and `find` writes that for Ethereum works too, so an Ethereum playlist needs
-the flag; without it those items are skipped rather than guessed at, because
-the wrong network returns a different artwork's metadata. A Tezos playlist
-needs no flag.
+`--chain-id eip155:1` is the operator's statement that the playlist's `evm`
+contracts with no `chainId` are on Ethereum. DP-1 records every EVM network as
+`chain: "evm"`; since DP-1 v1.2.0 the network is `provenance.contract.chainId`,
+which ff-cli writes on every item it builds. A playlist made before that needs
+the flag, and the flag writes `chainId` into those contracts; without it those
+items are skipped rather than guessed at, because the wrong network returns a
+different artwork's metadata. A Tezos playlist, or one whose contracts already
+carry `chainId`, needs no flag.
 
 Items the token source cannot resolve are listed rather than guessed at:
 
@@ -269,14 +271,14 @@ Nothing to enrich
   Skipped 3:
     Kim Asendorf — PXL NET — no provenance.contract chain/address/tokenId to look up
     Untitled — the token source returned nothing for it
-    Pre-Process — chain "evm" names a family; pass --assume-ethereum to assert the network
+    Pre-Process — chain "evm" names no network; pass --chain-id (e.g. eip155:1) to state it, or add provenance.contract.chainId
 ```
 
 Enrichment changes the document, so a signed playlist loses its envelope and
 has to be re-signed:
 
 ```bash
-ff-cli enrich playlist.json --assume-ethereum
+ff-cli enrich playlist.json --chain-id eip155:1
 ff-cli sign playlist.json
 ff-cli display playlist.json -d "living room"
 ```

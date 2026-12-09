@@ -366,20 +366,29 @@ and nothing else. `enrich` is the repair path for those.
   still (a live work reports `text/html` beside a PNG `image_url`). A
   thumbnail-only manifest is emitted where none was: it is the difference
   between a tile and an empty square.
-- `evm` names a family, and enrichment refuses to guess which member. DP-1 §6
-  carries no network identity, and the indexer maps Ethereum, Polygon,
-  Arbitrum, Optimism, Base, and Zora all back to `evm`, so neither the request
-  nor the response can say which network is meant. Ethereum is chosen because
-  it is the only EVM network this client can reach — `buildTokenCID` maps
-  ethereum to `eip155:1` and tezos to `tezos:mainnet` and throws for anything
-  else, and the Raster token source likewise builds Ethereum and Tezos mainnet
-  only. The residual risk is narrow: an L2 work whose address and token id also
-  exist on Ethereum would take the Ethereum work's metadata. The command
-  is the operator's to make: `--assume-ethereum` asserts it, and without that
-  flag `evm` items are skipped with a reason that names the flag. The warning
-  prints before anything is written, so an operator who did not mean to assert
-  it still has the file they started with. Reaching an actual L2 belongs in the
-  indexer client, which maps only `ethereum` and `tezos` today.
+- `evm` names a family, and enrichment refuses to guess which member. DP-1
+  v1.2.0 (core §6, dp1#69) names the network in `provenance.contract.chainId`
+  and forbids reading a bare `evm` as Ethereum mainnet. Enrichment therefore
+  keys every request and response on (network, standard, address, token id):
+  a declared `chainId` is the network; a bare `tezos` reads as Tezos mainnet;
+  a bare `evm` has no network and is skipped unless the operator states one
+  with `--chain-id <eip155:id>`. The flag is written into every `evm`
+  contract that names no network — including items enrichment then skips — so
+  one pass migrates the playlist, and it counts as a change that drops the
+  signature. Only Ethereum and Tezos mainnet can be looked up (`buildTokenCID`
+  and Raster reach nothing else); an item on another network is reported as
+  `unsupported-network`, never looked up on mainnet. A response with no
+  `chainId` and chain `evm` can only answer an Ethereum mainnet request, the
+  only EVM network ever requested, so it correlates as `eip155:1`.
+- Items ff-cli builds carry `provenance.contract.chainId` from the provider's
+  recorded network (an indexer row's `tezos:mainnet` is rewritten to
+  `tezos:NetXdQprcVkpaWU`, the CAIP-2 id) or, for a caller-supplied coordinate,
+  from a network-specific chain name. It is left out, never guessed, when the
+  network is unknown. Item and manifest ids for Ethereum and Tezos mainnet keep
+  the pre-v1.2.0 formula so published ids do not change; any other network
+  prefixes its `chainId`, so one address and token id on two networks never
+  share an id (chain-id.ts). `PlaylistBuilder` then writes `dpVersion` 1.2.0
+  when every `evm` contract names its network.
 - In-place writes refuse to run over an input that changed while the lookup
   was in flight. The comparison is a hash of the bytes actually parsed, against
   the resolved write target, so `-o` naming the input by another spelling and a

@@ -26,6 +26,7 @@
 import { createHash } from 'node:crypto';
 
 import * as logger from '../logger';
+import { ETHEREUM_MAINNET, TEZOS_MAINNET } from './chain-id';
 import type { TokenCoordinate } from './token-source-contract';
 
 /**
@@ -37,6 +38,8 @@ export interface Dp1Provenance {
   type?: string;
   contract?: {
     chain?: string;
+    /** DP-1 v1.2.0: the CAIP-2 network the contract is on (core §6). */
+    chainId?: string;
     standard?: string;
     address?: string;
     tokenId?: string | number;
@@ -123,6 +126,7 @@ export type SkipReason =
   | 'external-ref'
   | 'no-provenance'
   | 'ambiguous-chain'
+  | 'unsupported-network'
   | 'not-indexed'
   | 'no-metadata';
 
@@ -139,11 +143,11 @@ export interface EnrichOutcome {
   /** True when the document changed and any prior signature is now void. */
   signatureInvalidated: boolean;
   /**
-   * How many distinct coordinates were looked up as Ethereum on the strength
-   * of a DP-1 `evm` chain name. Reported so the assumption is visible rather
-   * than silent; see CHAIN_ALIASES.
+   * How many `evm` contracts had no `chainId` and were given the one
+   * `--chain-id` asserted. Reported so the operator sees the document gained
+   * a network claim they made, before they sign it.
    */
-  assumedEthereum: number;
+  stampedChainId: number;
 }
 
 export interface EnrichOptions {
@@ -151,49 +155,29 @@ export interface EnrichOptions {
    *  manifest may carry curator intent the indexer does not know about. */
   force?: boolean;
   /**
-   * The operator's assertion that DP-1 `evm` coordinates in this playlist are
-   * Ethereum. Without it those items are skipped rather than guessed at; see
-   * AMBIGUOUS_CHAIN.
+   * The operator's statement of the network of every `evm` contract in this
+   * playlist that names none, as a CAIP-2 `eip155:<id>` chain id. It is
+   * written into those contracts (DP-1 v1.2.0 `provenance.contract.chainId`),
+   * not just used for the lookup. Without it those items are skipped rather
+   * than guessed at; see networkOf.
    */
-  assumeEthereum?: boolean;
+  chainId?: string;
   onProgress?: (done: number, total: number) => void;
 }
 
 /**
- * CHAIN_ALIASES translates a DP-1 chain name into the indexer's, outbound.
+ * QUERYABLE_NETWORKS maps the networks the token sources can look up to the
+ * client chain name they are queried under.
  *
- * DP-1 names the EVM family `evm` (core spec §6: "evm" | "tezos" | "bitmark" |
- * "other"), because the protocol describes a class of chains. The FF indexer
- * names the same thing `ethereum`, because it queries a specific one. Without
- * this every EVM item comes back unresolved, and the failure looks like a
- * missing artwork rather than a vocabulary mismatch.
- *
- * Unlisted values pass through so the indexer, not this table, decides what it
- * supports.
+ * Both sources reach Ethereum and Tezos mainnet only: buildTokenCID in
+ * nft-indexer.js throws for any other chain, and Raster's CAIP_TO_CHAIN skips
+ * everything else. An item on another network is reported, not looked up on
+ * one of these.
  */
-const CHAIN_ALIASES: Record<string, string> = {
-  evm: 'ethereum',
+const QUERYABLE_NETWORKS: Record<string, string> = {
+  [ETHEREUM_MAINNET]: 'ethereum',
+  [TEZOS_MAINNET]: 'tezos',
 };
-
-/**
- * `evm` names a family, and this maps it to one member of that family.
- *
- * DP-1 core §6 offers "evm" | "tezos" | "bitmark" | "other" and carries no
- * network identity, while the indexer maps Ethereum, Polygon, Arbitrum,
- * Optimism, Base, and Zora all back to `evm`. So a DP-1 coordinate cannot say
- * which EVM network it means, and neither can the response.
- *
- * Ethereum is chosen because it is the only EVM network this client can reach:
- * buildTokenCID maps ethereum to eip155:1 and tezos to tezos:mainnet, and
- * throws for everything else. A --chain flag would not widen that — it would
- * only move the throw. The residual risk is narrow and real: an L2 work whose
- * address and token id also exist on Ethereum would be enriched with the
- * Ethereum work's metadata, and nothing in the response could reveal it.
- *
- * The count is surfaced so the assumption is stated at the point of use rather
- * than buried here. Widening it belongs upstream, in the indexer client.
- */
-const AMBIGUOUS_CHAIN = 'evm';
 
 /**
  * One CLI invocation stamps one manifest timestamp, matching ref-manifest.ts:
@@ -202,24 +186,66 @@ const AMBIGUOUS_CHAIN = 'evm';
 const MANIFEST_CREATED = new Date().toISOString();
 
 /**
- * canonicalChain collapses both vocabularies onto one name so a coordinate
- * sent to the indexer and a coordinate read back off its response compare
- * equal. The direction is deliberately the reverse of CHAIN_ALIASES: this one
- * is for matching, that one is for querying.
+ * familyOf collapses both chain vocabularies onto the DP-1 family, so a
+ * playlist's `evm` and an indexer's `ethereum` compare equal.
  */
-function canonicalChain(chain: string): string {
+function familyOf(chain: string): string {
   const lower = chain.trim().toLowerCase();
   return lower === 'ethereum' ? 'evm' : lower;
 }
 
 /**
- * coordinateKeyOf builds the correlation key for a provenance block, or null
- * when the block cannot identify a single work.
+ * networkOf names the network a contract block is on, or undefined when it
+ * cannot be told.
  *
- * The address is lowercased because the indexer echoes it checksummed while
- * callers typically write it lowercase, and the two must still match.
+ * A declared `chainId` (DP-1 v1.2.0 §6) is the answer. Without one:
+ *   - `tezos` reads as Tezos mainnet, as enrichment always has: the family has
+ *     one production network and DP-1's unspecified-network rule is about `evm`;
+ *   - `evm` names a family, not a network, and DP-1 forbids reading it as
+ *     Ethereum mainnet, so it is undefined and the item is skipped. The
+ *     operator states the network with --chain-id, which stamps it into the
+ *     contract before this is asked;
+ *   - anything else has no network either.
+ *
+ * The same function reads a lookup's response, where one more case applies:
+ * an `evm` response with no chainId can only be answering an Ethereum
+ * mainnet request, because Ethereum mainnet is the only EVM network a request
+ * is ever sent for (see QUERYABLE_NETWORKS). `responseEvm` carries that.
+ *
+ * @param contract - The provenance contract block
+ * @param responseEvm - The network an `evm` response without chainId answers
+ * @returns The CAIP-2 chain id, or undefined
  */
-function coordinateKeyOf(provenance: Dp1Provenance | undefined): string | null {
+function networkOf(
+  contract: NonNullable<Dp1Provenance['contract']>,
+  responseEvm?: string
+): string | undefined {
+  if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '') {
+    return contract.chainId.trim();
+  }
+  const family = familyOf(contract.chain ?? '');
+  if (family === 'tezos') {
+    return TEZOS_MAINNET;
+  }
+  return family === 'evm' ? responseEvm : undefined;
+}
+
+/**
+ * coordinateKeyOf builds the correlation key for a provenance block, or null
+ * when the block cannot identify a single work on a known network.
+ *
+ * The key leads with the network, not the family: a token is identified by
+ * (chainId, address, tokenId) (DP-1 v1.2.0 §6), and two networks can hold the
+ * same address and token id. The address is lowercased because the indexer
+ * echoes it checksummed while callers typically write it lowercase.
+ *
+ * @param provenance - The provenance block of a request or a response
+ * @param responseEvm - See networkOf; set only when reading a response
+ */
+function coordinateKeyOf(
+  provenance: Dp1Provenance | undefined,
+  responseEvm?: string
+): string | null {
   const contract = provenance?.contract;
   if (!contract) {
     return null;
@@ -229,12 +255,12 @@ function coordinateKeyOf(provenance: Dp1Provenance | undefined): string | null {
     return null;
   }
   const token = String(tokenId).trim();
-  if (token.length === 0) {
+  const network = networkOf(contract, responseEvm);
+  if (token.length === 0 || !network) {
     return null;
   }
-  const canonical = canonicalChain(chain);
-  const standard = effectiveStandard(canonical, address, contract.standard);
-  return `${canonical}:${standard}:${address.trim().toLowerCase()}:${token}`;
+  const standard = effectiveStandard(familyOf(chain), address, contract.standard);
+  return `${network}:${standard}:${address.trim().toLowerCase()}:${token}`;
 }
 
 /**
@@ -259,19 +285,15 @@ const CID_STANDARDS = new Set(['erc721', 'erc1155', 'fa2']);
  * reports not-indexed — rather than attributing one token's metadata to
  * another.
  */
-function effectiveStandard(
-  canonicalChainName: string,
-  address: string,
-  asserted: string | undefined
-): string {
+function effectiveStandard(family: string, address: string, asserted: string | undefined): string {
   const normalized = typeof asserted === 'string' ? asserted.trim().toLowerCase() : '';
   if (CID_STANDARDS.has(normalized)) {
     return normalized;
   }
-  if (canonicalChainName === 'tezos' || address.trim().startsWith('KT')) {
+  if (family === 'tezos' || address.trim().startsWith('KT')) {
     return 'fa2';
   }
-  if (canonicalChainName === 'evm') {
+  if (family === 'evm') {
     return 'erc721';
   }
   return 'other';
@@ -286,31 +308,21 @@ function describeItem(item: Dp1Item, index: number): string {
 }
 
 /**
- * coordinateFor extracts a lookup key from an item, or null when the item
- * carries no usable on-chain coordinate.
+ * coordinateFor turns an item's contract into a lookup on the network it is
+ * on. The caller has already established that network and that it is
+ * queryable; see classifyItem.
  *
- * All three parts are required. A contract with no token id identifies a
- * collection rather than a work, and resolving that would attach some other
- * item's manifest to this one.
+ * @param contract - The item's provenance contract, with address and token id
+ * @param network - The contract's network, a key of QUERYABLE_NETWORKS
  */
-function coordinateFor(item: Dp1Item): TokenCoordinate | null {
-  const contract = item.provenance?.contract;
-  if (!contract) {
-    return null;
-  }
-  const { chain, address, tokenId } = contract;
-  if (!chain || !address || tokenId === undefined || tokenId === null) {
-    return null;
-  }
-  const token = String(tokenId).trim();
-  if (token.length === 0) {
-    return null;
-  }
-  const normalized = chain.trim().toLowerCase();
+function coordinateFor(
+  contract: NonNullable<Dp1Provenance['contract']>,
+  network: string
+): TokenCoordinate {
   const coordinate: TokenCoordinate = {
-    chain: CHAIN_ALIASES[normalized] ?? normalized,
-    contractAddress: address,
-    tokenId: token,
+    chain: QUERYABLE_NETWORKS[network],
+    contractAddress: String(contract.address),
+    tokenId: String(contract.tokenId).trim(),
   };
   // Carried as written. The indexer client accepts the standards its CIDs
   // are keyed on and falls back to detection for anything else, so an
@@ -479,8 +491,97 @@ function derivedManifestId(originalId: string, title: string): string {
 }
 
 /**
+ * stampChainId writes the operator's --chain-id into every `evm` contract that
+ * names no network, and returns how many it wrote.
+ *
+ * This is a document change in its own right, not a lookup hint: the network
+ * is part of the token's identity (DP-1 v1.2.0 §6), and the signer is the one
+ * who may state it, so the operator who will re-sign states it here. It runs
+ * on every such contract, including items enrichment then skips, so one pass
+ * migrates the whole playlist. Contracts that already name a network, and
+ * other families, are left alone.
+ */
+function stampChainId(items: Dp1Item[], chainId: string | undefined): number {
+  if (!chainId) {
+    return 0;
+  }
+  let stamped = 0;
+  for (const item of items) {
+    const contract = item.provenance?.contract;
+    if (!contract || familyOf(contract.chain ?? '') !== 'evm') {
+      continue;
+    }
+    if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '') {
+      continue;
+    }
+    contract.chainId = chainId;
+    stamped += 1;
+  }
+  return stamped;
+}
+
+/**
+ * classifyItem decides whether an item is looked up, and why not when it is
+ * not. The order matters: a reason the operator can act on wins.
+ */
+function classifyItem(
+  item: Dp1Item,
+  force: boolean
+): { reason: SkipReason } | { key: string; coordinate: TokenCoordinate } {
+  // An item with a `ref` is already labelled, by a manifest this command
+  // cannot see. Ref outranks inlineManifest in the resolution order, so
+  // enriching one writes a manifest the device will ignore while still
+  // invalidating the signature: damage with no visible change.
+  //
+  // --force does not override this. Making the inline manifest win would
+  // mean deleting the curator's `ref` and `refHash`, which is a different
+  // and larger decision than filling in missing metadata — and one that
+  // silently discards the integrity hash the remote manifest is checked
+  // against. If that conversion is ever wanted it should be its own flag,
+  // named for what it does.
+  if (typeof item.ref === 'string' && item.ref.trim().length > 0) {
+    return { reason: 'external-ref' };
+  }
+  if (item.inlineManifest && !force) {
+    return { reason: 'already-labelled' };
+  }
+  const contract = item.provenance?.contract;
+  const tokenId = contract?.tokenId;
+  if (
+    !contract?.chain ||
+    !contract.address ||
+    tokenId === undefined ||
+    tokenId === null ||
+    String(tokenId).trim().length === 0
+  ) {
+    // A contract with no token id identifies a collection rather than a work,
+    // and resolving that would attach some other item's manifest to this one.
+    return { reason: 'no-provenance' };
+  }
+  const network = networkOf(contract);
+  if (!network) {
+    // `evm` with no chainId: the family names no network, and DP-1 v1.2.0
+    // forbids reading it as Ethereum mainnet. Enriching on that guess can
+    // attach a different artwork's artist and still to a document the curator
+    // then signs, so the operator states the network with --chain-id.
+    return {
+      reason: familyOf(contract.chain) === 'evm' ? 'ambiguous-chain' : 'unsupported-network',
+    };
+  }
+  if (!QUERYABLE_NETWORKS[network]) {
+    return { reason: 'unsupported-network' };
+  }
+  const key = coordinateKeyOf(item.provenance);
+  if (!key) {
+    return { reason: 'no-provenance' };
+  }
+  return { key, coordinate: coordinateFor(contract, network) };
+}
+
+/**
  * enrichPlaylistManifests attaches an inline Ref Manifest to every item that
- * lacks one and can be resolved on chain.
+ * lacks one and can be resolved on chain, after writing the operator's
+ * --chain-id into every `evm` contract that names no network.
  *
  * The playlist is mutated in place and returned; callers that need the
  * original should read it twice. Items are looked up in one batch so the
@@ -489,9 +590,9 @@ function derivedManifestId(originalId: string, title: string): string {
  *
  * Signatures are dropped when anything changed, in both the DP-1 v1.1.0
  * `signatures[]` form and the legacy flat `signature` this repo still verifies.
- * A signature covers the document bytes, and an enriched document is a
- * different document; leaving a stale envelope in place would produce a file
- * that fails verification at the device with no explanation of why.
+ * A signature covers the document bytes, and an enriched or stamped document
+ * is a different document; leaving a stale envelope in place would produce a
+ * file that fails verification at the device with no explanation of why.
  */
 export async function enrichPlaylistManifests(
   playlist: Dp1Playlist,
@@ -499,6 +600,7 @@ export async function enrichPlaylistManifests(
   options: EnrichOptions = {}
 ): Promise<EnrichOutcome> {
   const items = Array.isArray(playlist.items) ? playlist.items : [];
+  const stampedChainId = stampChainId(items, options.chainId);
   const skipped: SkippedItem[] = [];
   const pending: { index: number; key: string }[] = [];
   // One lookup per distinct artwork, not per item. getNFTTokenInfoBatch runs a
@@ -509,62 +611,57 @@ export async function enrichPlaylistManifests(
   const coordinates = new Map<string, TokenCoordinate>();
 
   items.forEach((item, index) => {
-    // An item with a `ref` is already labelled, by a manifest this command
-    // cannot see. Ref outranks inlineManifest in the resolution order, so
-    // enriching one writes a manifest the device will ignore while still
-    // invalidating the signature: damage with no visible change.
-    //
-    // --force does not override this. Making the inline manifest win would
-    // mean deleting the curator's `ref` and `refHash`, which is a different
-    // and larger decision than filling in missing metadata — and one that
-    // silently discards the integrity hash the remote manifest is checked
-    // against. If that conversion is ever wanted it should be its own flag,
-    // named for what it does.
-    if (typeof item.ref === 'string' && item.ref.trim().length > 0) {
-      skipped.push({ index, title: describeItem(item, index), reason: 'external-ref' });
+    const outcome = classifyItem(item, options.force === true);
+    if ('reason' in outcome) {
+      skipped.push({ index, title: describeItem(item, index), reason: outcome.reason });
       return;
     }
-    if (item.inlineManifest && !options.force) {
-      skipped.push({ index, title: describeItem(item, index), reason: 'already-labelled' });
-      return;
-    }
-    const coordinate = coordinateFor(item);
-    const key = coordinateKeyOf(item.provenance);
-    if (!coordinate || !key) {
-      skipped.push({ index, title: describeItem(item, index), reason: 'no-provenance' });
-      return;
-    }
-    // `evm` names a family and the response cannot narrow it, so enriching one
-    // on the assumption of Ethereum can attach a different artwork's artist,
-    // description, and still — into a document the curator then signs. The
-    // operator has to assert the network; the command will not assume it.
-    if (key.startsWith(`${AMBIGUOUS_CHAIN}:`) && !options.assumeEthereum) {
-      skipped.push({ index, title: describeItem(item, index), reason: 'ambiguous-chain' });
-      return;
-    }
-    pending.push({ index, key });
-    if (!coordinates.has(key)) {
-      coordinates.set(key, coordinate);
+    pending.push({ index, key: outcome.key });
+    if (!coordinates.has(outcome.key)) {
+      coordinates.set(outcome.key, outcome.coordinate);
     }
   });
 
-  const assumedEthereum = [...coordinates.keys()].filter((key) =>
-    key.startsWith(`${AMBIGUOUS_CHAIN}:`)
-  ).length;
-
-  if (pending.length === 0) {
-    return { playlist, enriched: 0, skipped, signatureInvalidated: false, assumedEthereum: 0 };
+  let enriched = 0;
+  if (pending.length > 0) {
+    enriched = await attachManifests(items, pending, coordinates, lookup, skipped, options);
   }
 
+  const hadSignature = playlist.signatures !== undefined || playlist.signature !== undefined;
+  const signatureInvalidated = (enriched > 0 || stampedChainId > 0) && hadSignature;
+  if (signatureInvalidated) {
+    delete playlist.signatures;
+    delete playlist.signature;
+    logger.debug('[Enrich] Dropped signatures: the changed document must be re-signed.');
+  }
+
+  skipped.sort((a, b) => a.index - b.index);
+  return { playlist, enriched, skipped, signatureInvalidated, stampedChainId };
+}
+
+/**
+ * attachManifests looks the pending coordinates up and writes each answer to
+ * the items that asked for it, returning how many items were enriched. Items
+ * that get no usable answer are added to skipped.
+ */
+async function attachManifests(
+  items: Dp1Item[],
+  pending: { index: number; key: string }[],
+  coordinates: Map<string, TokenCoordinate>,
+  lookup: TokenLookup,
+  skipped: SkippedItem[],
+  options: EnrichOptions
+): Promise<number> {
   const resolved = await lookup([...coordinates.values()], options.onProgress);
 
   // Index what came back by its own coordinate. A response carrying no usable
   // provenance cannot be attributed to any request, so it is dropped rather
   // than guessed at; the affected item then reports as not-indexed, which is
-  // exactly what happened.
+  // exactly what happened. An `evm` response without chainId is read as
+  // Ethereum mainnet, the only EVM network requested (see networkOf).
   const byCoordinate = new Map<string, IndexerItem>();
   for (const entry of resolved) {
-    const key = coordinateKeyOf(entry.provenance);
+    const key = coordinateKeyOf(entry.provenance, ETHEREUM_MAINNET);
     if (key && !byCoordinate.has(key)) {
       byCoordinate.set(key, entry);
     }
@@ -591,15 +688,5 @@ export async function enrichPlaylistManifests(
     item.inlineManifest = manifest;
     enriched += 1;
   }
-
-  const hadSignature = playlist.signatures !== undefined || playlist.signature !== undefined;
-  const signatureInvalidated = enriched > 0 && hadSignature;
-  if (signatureInvalidated) {
-    delete playlist.signatures;
-    delete playlist.signature;
-    logger.debug('[Enrich] Dropped signatures: the enriched document must be re-signed.');
-  }
-
-  skipped.sort((a, b) => a.index - b.index);
-  return { playlist, enriched, skipped, signatureInvalidated, assumedEthereum };
+  return enriched;
 }

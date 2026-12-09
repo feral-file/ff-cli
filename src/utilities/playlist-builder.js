@@ -22,6 +22,7 @@ const { getPlaylistConfig, getConfig } = require('../config');
 const { signPlaylist } = require('./playlist-signer');
 const { playlistSigningDidKey } = require('./signing-identity');
 const { buildInlineManifestForToken } = require('./ref-manifest');
+const { chainIdForToken } = require('./chain-id');
 
 /** Default display background that passes DP-1 hex color validation. */
 const DEFAULT_BACKGROUND = '#111111';
@@ -275,6 +276,13 @@ function convertTokenToDP1ItemSingle(tokenInfo, duration) {
     .standard(standard)
     .address(token.contractAddress)
     .tokenId(String(token.tokenId));
+  // DP-1 v1.2.0 §6: name the network when it is known, through the same
+  // resolver token-item.ts uses, so both builders agree; leave it out
+  // otherwise (unspecified, never Ethereum mainnet).
+  const chainId = chainIdForToken(token, chain);
+  if (chainId) {
+    contractBuilder.chainId(chainId);
+  }
 
   // Add metadata URI if available (contract.uri is the DP-1 field)
   const metadataUri = token.metadata?.uri || token.tokenURI;
@@ -518,14 +526,16 @@ async function buildDP1Playlist(paramsOrItems, options = {}) {
     slug = slugify(title);
   }
 
-  // Build DP1 playlist structure using the v1.1.0 envelope via dp1-js.
+  // Build DP1 playlist structure via dp1-js. dpVersion is left to
+  // PlaylistBuilder, which writes 1.2.0 when every evm contract names its
+  // network (DP-1 v1.2.0 §6) and 1.1.0 otherwise; the multi-signature
+  // envelope is the same in both.
   // Support deterministic mode for testing (freeze timestamp and ID).
   // No defaults.duration: items that should be timed carry an explicit
   // duration already, and a playlist-level default would make conformant
   // players time-cut items that intentionally omit duration to play
   // their natural length (DP-1 §4.1 end-of-stream advance).
   const playlistBuilder = new PlaylistBuilder()
-    .dpVersion('1.1.0')
     .title(title)
     .slug(slug)
     .defaultDisplay(buildDefaultDisplay())
