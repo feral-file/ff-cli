@@ -534,6 +534,63 @@ describe('device status', () => {
     assert.doesNotMatch(out, /Work: First/);
   });
 
+  test('preserves device status when paired legacy-relayer checkStatus body stream fails', async () => {
+    createController({ profile, label: 'cli' }, store);
+    markEnrolled(DEVICE_ID, { role: 'controller', nk: NK }, store);
+    const record = loadController(DEVICE_ID, store)!;
+    const fake = new FakeFF1(
+      { dev: DEVICE_ID, gen: keys.device.gen, sig: keys.device.sig, enc: keys.device.enc },
+      {
+        [controllerIdOf(record.keys)]: {
+          kty: 'EC',
+          crv: 'P-256',
+          x: record.keys.sig.x,
+          y: record.keys.sig.y,
+        },
+      },
+      () => ({
+        ok: true,
+        res: { contract: '2', deviceName: 'Office', installedVersion: '3.2.4' },
+      })
+    );
+    let relayerCalls = 0;
+    const fetchFn: typeof fetch = async (_input, init) => {
+      relayerCalls += 1;
+      if (relayerCalls === 1) {
+        const answer = fake.handle(JSON.parse(String(init?.body)));
+        return json(answer.status, { message: answer.json });
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new Error('terminated');
+        },
+      } as unknown as Response;
+    };
+
+    const jsonOut = await captureLog(() =>
+      runDeviceStatus(
+        'Office',
+        { json: true },
+        {
+          fetchFn,
+          controllerStore: store,
+          lanProbeFn: async () => false,
+          getTopicIdFn: () => 'topic-123',
+          getRelayerConfigFn: () => ({ baseUrl: 'https://relay.example.com' }),
+          noticeFn: () => {},
+        }
+      )
+    );
+    const parsed = JSON.parse(jsonOut);
+    assert.equal(relayerCalls, 2, 'checkStatus must not be resent after body disconnect');
+    assert.equal(parsed.transport, 'relayer');
+    assert.equal(parsed.deviceStatus.installedVersion, '3.2.4');
+    assert.equal(parsed.playerStatus, null);
+  });
+
   test('still prints device status when checkStatus fails', async () => {
     const { deps } = enrolledFF1('controller', (claims) => {
       if (claims.cmd === 'getDeviceStatus') {
