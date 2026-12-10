@@ -302,11 +302,17 @@ describe('device settings & duration', () => {
     assert.equal(commands[0].cmd, 'checkStatus');
     assert.match(readOut, /Framing:\s+artwork/);
     assert.match(readOut, /Tombstone:\s+timed/);
+    assert.match(readOut, /Effective scaling:\s+fit \(current work\)/);
+
+    const readJson = await captureLog(() => runDeviceSettings('Office', { json: true }, deps));
+    const parsedRead = JSON.parse(readJson);
+    assert.deepEqual(parsedRead.settings, { framing: 'artwork', tombstone: 'timed' });
+    assert.equal(parsedRead.effectiveScaling, 'fit');
 
     const writeOut = await captureLog(() =>
       runDeviceSettings('Office', { framing: 'fill', tombstone: 'off' }, deps)
     );
-    assert.deepEqual(commands[1], {
+    assert.deepEqual(commands[2], {
       cmd: 'updateDisplaySettings',
       req: { isSaved: true, framing: 'fill', tombstone: 'off' },
     });

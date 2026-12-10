@@ -80,7 +80,7 @@ export function parsePercent(raw: string, label: string): number {
     throw new CommandFailure(`Invalid ${label} "${raw}"`, 'Provide a whole number from 0 to 100.');
   }
   const value = Number(trimmed);
-  if (value < 0 || value > 100) {
+  if (value > 100) {
     throw new CommandFailure(`Invalid ${label} "${raw}"`, 'Value must be between 0 and 100.');
   }
   return value;
@@ -283,44 +283,55 @@ export async function runDeviceVolume(
 
     let muteToggled = false;
     if (desiredMute !== undefined) {
-      // Wire only exposes `toggleMute`; read `isMuted` first so `--mute` and
-      // `--unmute` converge cleanly instead of blindly flipping state.
-      const status = await runDeviceCommand(
-        {
-          device: resolvedDevice,
-          deviceName: resolvedDevice ? undefined : name,
-          command: 'getDeviceStatus',
-          request: {},
-          relayerFallback: true,
-          retry: true,
-        },
-        sessionDeps
-      );
-      throwOnFailure(status);
-      resolvedDevice = status.device;
-      resolvedName = status.deviceName;
-      lastTransport = status.transport;
-
-      if (typeof status.data.isMuted !== 'boolean') {
-        throw new CommandFailure(
-          `Device "${status.deviceName}" did not report mute state`,
-          'Refusing to toggle mute without knowing the current state.'
-        );
-      }
-
-      if (status.data.isMuted !== desiredMute) {
-        const toggleRes = await runDeviceCommand(
+      const wrapPartialError = (err: unknown): never => {
+        if (percent !== undefined && err instanceof CommandFailure) {
+          const note = `Volume was already set to ${percent}%.`;
+          throw new CommandFailure(err.message, err.details ? `${err.details} ${note}` : note);
+        }
+        throw err;
+      };
+      try {
+        // Wire only exposes `toggleMute`; read `isMuted` first so `--mute` and
+        // `--unmute` converge cleanly instead of blindly flipping state.
+        const status = await runDeviceCommand(
           {
             device: resolvedDevice,
-            command: 'toggleMute',
+            deviceName: resolvedDevice ? undefined : name,
+            command: 'getDeviceStatus',
             request: {},
             relayerFallback: true,
+            retry: true,
           },
           sessionDeps
         );
-        throwOnFailure(toggleRes);
-        lastTransport = toggleRes.transport;
-        muteToggled = true;
+        throwOnFailure(status);
+        resolvedDevice = status.device;
+        resolvedName = status.deviceName;
+        lastTransport = status.transport;
+
+        if (typeof status.data.isMuted !== 'boolean') {
+          throw new CommandFailure(
+            `Device "${status.deviceName}" did not report mute state`,
+            'Refusing to toggle mute without knowing the current state.'
+          );
+        }
+
+        if (status.data.isMuted !== desiredMute) {
+          const toggleRes = await runDeviceCommand(
+            {
+              device: resolvedDevice,
+              command: 'toggleMute',
+              request: {},
+              relayerFallback: true,
+            },
+            sessionDeps
+          );
+          throwOnFailure(toggleRes);
+          lastTransport = toggleRes.transport;
+          muteToggled = true;
+        }
+      } catch (err) {
+        wrapPartialError(err);
       }
     }
 
@@ -617,11 +628,14 @@ export async function runDeviceSettings(
       );
     }
 
+    // `checkStatus.deviceSettings` reports saved `framing` and `tombstone`,
+    // whereas `deviceSettings.scaling` is the effective scaling of the
+    // currently presented work (the saved fallback scaling is not exposed).
     const saved = {
       framing: typeof ds.framing === 'string' ? ds.framing : null,
-      scaling: typeof ds.scaling === 'string' ? ds.scaling : null,
       tombstone: typeof ds.tombstone === 'string' ? ds.tombstone : null,
     };
+    const effectiveScaling = typeof ds.scaling === 'string' ? ds.scaling : null;
 
     if (options.json) {
       console.log(
@@ -631,6 +645,7 @@ export async function runDeviceSettings(
             deviceId: result.device.id ?? null,
             transport: result.transport,
             settings: saved,
+            effectiveScaling,
           },
           null,
           2
@@ -646,14 +661,15 @@ export async function runDeviceSettings(
       )
     );
     if (saved.framing !== null) {
-      console.log(`  Framing:    ${saved.framing}`);
-    }
-    if (saved.scaling !== null) {
-      console.log(`  Scaling:    ${saved.scaling}`);
+      console.log(`  Framing:            ${saved.framing}`);
     }
     if (saved.tombstone !== null) {
-      console.log(`  Tombstone:  ${saved.tombstone}`);
+      console.log(`  Tombstone:          ${saved.tombstone}`);
     }
+    if (effectiveScaling !== null) {
+      console.log(`  Effective scaling:  ${effectiveScaling} ${chalk.dim('(current work)')}`);
+    }
+    console.log(chalk.dim('  Saved fallback scaling is not reported by FF OS status.'));
     console.log();
     return;
   }
@@ -747,12 +763,7 @@ export async function runDeviceDuration(
       );
     }
 
-    const rawDuration =
-      typeof ds.defaultDuration === 'number'
-        ? ds.defaultDuration
-        : typeof ds.durationSeconds === 'number'
-          ? ds.durationSeconds
-          : null;
+    const rawDuration = typeof ds.defaultDuration === 'number' ? ds.defaultDuration : null;
 
     if (options.json) {
       console.log(
