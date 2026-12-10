@@ -182,6 +182,11 @@ export type SecureOutcome =
        * transient.
        */
       timedOut?: boolean;
+      /**
+       * The request may have reached the FF1 before the connection or relay
+       * reply was lost (deadline, mid-flight reset, or lost relay result).
+       */
+      ambiguous?: boolean;
     };
 
 /** AttemptResult classifies one LAN attempt for the retry loop. */
@@ -581,6 +586,7 @@ function outcomeUnknown(request: SecureRequest, lanError: Error): SecureOutcome 
   logger.debug(`Ambiguous LAN failure: ${lanError.message}`);
   return {
     kind: 'failed',
+    ambiguous: true,
     error: `Outcome unknown: the connection to "${label}" broke after the request was sent (${lanError.message})`,
     details:
       'The FF1 may already have run it, so ff-cli did not send it again. Check the FF1, then run the command again if it did not take effect.',
@@ -928,6 +934,7 @@ function v2Failure(request: SecureRequest, error: Error): SecureOutcome {
   const label = request.device.name || request.device.id;
   return {
     kind: 'failed',
+    ambiguous: true,
     error: `Outcome unknown: the relay result from "${label}" was lost (${error.message})`,
     details:
       'The FF1 may already have run it, so ff-cli did not send it again. Check the FF1, then run the command again if it did not take effect.',
@@ -1011,8 +1018,8 @@ export interface SecureCommandResult {
    * keeps only its `message` when it has one, which drops the `error` code.
    */
   handlerBody?: Record<string, unknown>;
-  /** True when the LAN request hit its deadline and its outcome is unknown. */
-  timedOut?: boolean;
+  /** True when the request may have reached the FF1 before the reply was lost. */
+  ambiguous?: boolean;
 }
 
 /**
@@ -1031,7 +1038,7 @@ export function outcomeToResult(outcome: SecureOutcome, device: FF1Device): Secu
       details: outcome.details,
       transport: outcome.transport,
       code: outcome.code,
-      ...(outcome.timedOut ? { timedOut: true } : {}),
+      ...(outcome.ambiguous || outcome.timedOut ? { ambiguous: true } : {}),
     };
   }
   const code = outcome.kind === 'public' ? outcome.code : outcome.reply.code;

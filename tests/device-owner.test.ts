@@ -145,6 +145,17 @@ describe('device update', () => {
     assert.match(out, /Update available \(3\.2\.4 → 3\.3\.0\)/);
   });
 
+  test('--check does not report an update when installed version is ahead of latest', async () => {
+    const { deps } = enrolledFF1('controller', () => ({
+      ok: true,
+      res: { contract: '2', installedVersion: '3.3.0', latestVersion: '3.2.4' },
+    }));
+    const out = await captureLog(() =>
+      runDeviceUpdate('Office', { check: true, json: true }, deps)
+    );
+    assert.equal(JSON.parse(out).updateAvailable, false);
+  });
+
   test('without --check sends updateToLatestVersion and reports update requested', async () => {
     const { commands, deps } = enrolledFF1('owner', () => ({ ok: true, res: { ok: true } }));
     const jsonOut = await captureLog(() => runDeviceUpdate('Office', { json: true }, deps));
@@ -164,15 +175,28 @@ describe('device factory-reset', () => {
     assert.notEqual(loadController(DEVICE_ID, store), null);
   });
 
-  test('sends factoryReset and deletes local controller keys only on confirmed OK', async () => {
+  test('sends factoryReset and deletes local controller keys and relayer topic only on confirmed OK', async () => {
     const { commands, deps } = enrolledFF1('owner', () => ({ ok: true, res: { ok: true } }));
+    const deletedTopics: string[] = [];
     const out = await captureLog(() =>
-      runDeviceFactoryReset('Office', { confirm: DEVICE_ID }, deps)
+      runDeviceFactoryReset(
+        'Office',
+        { confirm: DEVICE_ID },
+        {
+          ...deps,
+          getTopicIdFn: () => 'legacy-topic-1',
+          deleteTopicIdFn: (id) => {
+            deletedTopics.push(id);
+            return true;
+          },
+        }
+      )
     );
     assert.deepEqual(commands, [{ cmd: 'factoryReset', req: {} }]);
     assert.match(out, /Factory reset requested on Office/);
     assert.match(out, /Deleted local controller keys/);
     assert.equal(loadController(DEVICE_ID, store), null);
+    assert.deepEqual(deletedTopics, [DEVICE_ID]);
   });
 
   test('keeps local controller keys when factoryReset fails or times out', async () => {
@@ -195,10 +219,10 @@ describe('device factory-reset', () => {
 });
 
 describe('device wifi-setup', () => {
-  test('checks contract "2" and starts SoftAP, printing SSID', async () => {
+  test('checks contract "2"+ and starts SoftAP, printing SSID', async () => {
     const { commands, deps } = enrolledFF1('owner', (claims) => {
       if (claims.cmd === 'getDeviceStatus') {
-        return { ok: true, res: { contract: '2' } };
+        return { ok: true, res: { contract: '3' } };
       }
       return { ok: true, res: { ok: true, ssid: 'FF1-8EVTK3RE' } };
     });

@@ -19,6 +19,7 @@ import {
 import { RelaySession } from '../../utilities/control/relay-session';
 import { type DeviceCommandDeps, runDeviceCommand } from '../../utilities/device-command';
 import { resolveConfiguredDevice } from '../../utilities/ff1-compatibility';
+import { deleteTopicId, getTopicId } from '../../utilities/topic-store';
 import { CommandFailure } from './device-control';
 import { parseEnum } from './device-controls';
 import { formatRouteTag, throwOnFailure, withJsonSafeNotices } from './device-settings';
@@ -35,6 +36,8 @@ export interface OwnerCommandDeps extends DeviceCommandDeps {
   confirmYesNoFn?: (question: string) => Promise<boolean>;
   /** Interactive typed confirmation seam (tests). */
   promptTextFn?: (question: string) => Promise<string>;
+  /** Keyring topic deletion seam (tests). */
+  deleteTopicIdFn?: (deviceId: string) => boolean;
 }
 
 export interface ShutdownOptions {
@@ -81,28 +84,45 @@ export function parseOnOff(raw: string, label: string): boolean {
   return parseEnum(raw, ON_OFF_VALUES, label) === 'on';
 }
 
-async function confirmYesNoInteractively(question: string, flagHint: string): Promise<boolean> {
+async function withInteractivePrompt<T>(
+  flagHint: string,
+  fn: (ask: (question: string) => Promise<string>) => Promise<T>
+): Promise<T> {
   if (!process.stdin.isTTY) {
     throw new CommandFailure('Confirmation requires an interactive terminal.', flagHint);
   }
   const prompt = createPrompt(flagHint);
   try {
-    return await promptYesNo(prompt.ask, question, false);
+    return await fn(prompt.ask);
   } finally {
     prompt.close();
   }
 }
 
-async function askTextInteractively(question: string, flagHint: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    throw new CommandFailure('Confirmation requires an interactive terminal.', flagHint);
+function isNewerVersion(latest: string, installed: string): boolean {
+  const parse = (v: string) => {
+    const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  };
+  const a = parse(latest);
+  const b = parse(installed);
+  if (!a || !b) {
+    return latest !== installed;
   }
-  const prompt = createPrompt(flagHint);
-  try {
-    return await prompt.ask(question);
-  } finally {
-    prompt.close();
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) {
+      return a[i] > b[i];
+    }
   }
+  return false;
+}
+
+function extractContentPolicy(data: Record<string, unknown>): Record<string, unknown> | null {
+  return data.contentPolicy &&
+    typeof data.contentPolicy === 'object' &&
+    !Array.isArray(data.contentPolicy)
+    ? (data.contentPolicy as Record<string, unknown>)
+    : null;
 }
 
 function resolveNamedDevice(name: string) {
@@ -151,7 +171,9 @@ export async function runDeviceShutdown(
     const confirm =
       deps.confirmYesNoFn ??
       ((q) =>
-        confirmYesNoInteractively(q, `Pass --yes to shut down "${label}" without prompting.`));
+        withInteractivePrompt(`Pass --yes to shut down "${label}" without prompting.`, (ask) =>
+          promptYesNo(ask, q, false)
+        ));
     const ok = await confirm(
       `Shut down ${label}? It will stay off until someone presses its power button.`
     );
@@ -225,7 +247,7 @@ export async function runDeviceUpdate(
     const installed =
       typeof status.data.installedVersion === 'string' ? status.data.installedVersion : null;
     const latest = typeof status.data.latestVersion === 'string' ? status.data.latestVersion : null;
-    const updateAvailable = Boolean(installed && latest && installed !== latest);
+    const updateAvailable = Boolean(installed && latest && isNewerVersion(latest, installed));
 
     if (options.json) {
       console.log(
@@ -333,9 +355,9 @@ export async function runDeviceFactoryReset(
     const ask =
       deps.promptTextFn ??
       ((q) =>
-        askTextInteractively(
-          q,
-          `Pass --confirm ${device.name || device.id || device.host} to factory-reset without a terminal.`
+        withInteractivePrompt(
+          `Pass --confirm ${device.name || device.id || device.host} to factory-reset without a terminal.`,
+          (askFn) => askFn(q)
         ));
     const typed = await ask(
       `Factory reset wipes ${label} and revokes all controllers. Type ${expectedHint} to continue: `
@@ -357,7 +379,8 @@ export async function runDeviceFactoryReset(
   );
   throwOnFailure(result);
 
-  // Only remove local controller keys after a confirmed reset acknowledgment.
+  // Only remove local controller keys and stale relayer topic after a
+  // confirmed reset acknowledgment.
   let localKeysDeleted = false;
   let localCleanupError: string | undefined;
   if (device.id) {
@@ -369,6 +392,15 @@ export async function runDeviceFactoryReset(
       localKeysDeleted = removedMain || removedStaged || removedPairing;
     } catch (error) {
       localCleanupError = (error as Error).message;
+    }
+    try {
+      const readTopic = deps.getTopicIdFn ?? getTopicId;
+      const removeTopic = deps.deleteTopicIdFn ?? deleteTopicId;
+      if (readTopic(device.id)) {
+        removeTopic(device.id);
+      }
+    } catch {
+      // Keyring may be unavailable (e.g. headless Linux); keep the reset success.
     }
   }
 
@@ -425,9 +457,9 @@ export async function runDeviceWifiSetup(
     const confirm =
       deps.confirmYesNoFn ??
       ((q) =>
-        confirmYesNoInteractively(
-          q,
-          `Pass --yes to start Wi-Fi setup mode on "${label}" without prompting.`
+        withInteractivePrompt(
+          `Pass --yes to start Wi-Fi setup mode on "${label}" without prompting.`,
+          (ask) => promptYesNo(ask, q, false)
         ));
     const ok = await confirm(
       `Start Wi-Fi setup mode on ${label}? This disconnects it from its current Wi-Fi network and raises its setup access point.`
@@ -445,7 +477,7 @@ export async function runDeviceWifiSetup(
   };
 
   try {
-    // Capability gate: `startWifiSetup` ships with FF OS contract "2".
+    // Capability gate: `startWifiSetup` ships with FF OS contract "2"+.
     const status = await runDeviceCommand(
       {
         device,
@@ -457,9 +489,11 @@ export async function runDeviceWifiSetup(
       sessionDeps
     );
     throwOnFailure(status);
-    if (status.data.contract !== '2') {
+    const contractNum =
+      typeof status.data.contract === 'string' ? Number(status.data.contract) : NaN;
+    if (!Number.isFinite(contractNum) || contractNum < 2) {
       throw new CommandFailure(
-        `Device "${label}" does not advertise FF OS contract "2" required for Wi-Fi setup`,
+        `Device "${label}" does not advertise FF OS contract "2" or newer required for Wi-Fi setup`,
         'Update FF OS on this Art Computer first.'
       );
     }
@@ -479,9 +513,7 @@ export async function runDeviceWifiSetup(
     if ('error' in result) {
       // Raising the SoftAP severs the station link carrying the reply, so an
       // ambiguous post-send disconnect means setup mode may already be starting.
-      const ambiguous =
-        result.timedOut === true ||
-        /outcome unknown|broke while reading the response/i.test(result.error);
+      const ambiguous = result.ambiguous === true || /within 5 seconds/i.test(result.error);
       if (ambiguous) {
         if (options.json) {
           console.log(
@@ -591,12 +623,7 @@ export async function runDeviceContentPolicy(
       );
       throwOnFailure(result);
 
-      const cp =
-        result.data.contentPolicy &&
-        typeof result.data.contentPolicy === 'object' &&
-        !Array.isArray(result.data.contentPolicy)
-          ? (result.data.contentPolicy as Record<string, unknown>)
-          : null;
+      const cp = extractContentPolicy(result.data);
       if (!cp) {
         throw new CommandFailure(
           `Device "${result.deviceName}" did not report a content policy`,
@@ -658,12 +685,7 @@ export async function runDeviceContentPolicy(
       throwOnFailure(current);
       resolvedDevice = current.device;
 
-      const cp =
-        current.data.contentPolicy &&
-        typeof current.data.contentPolicy === 'object' &&
-        !Array.isArray(current.data.contentPolicy)
-          ? (current.data.contentPolicy as Record<string, unknown>)
-          : null;
+      const cp = extractContentPolicy(current.data);
       if (
         !cp ||
         typeof cp.showMatureContent !== 'boolean' ||
@@ -827,14 +849,19 @@ export async function runDeviceSeriesPlayback(
   console.log();
 }
 
-/**
- * runDeviceAnalytics reads (`getDeviceStatus.analyticsDisabled`) or toggles
- * (`analyticsToggle`, owner tier) anonymous analytics on an FF1.
- */
-export async function runDeviceAnalytics(
+interface BooleanFeatureSpec {
+  command: string;
+  heading: string;
+  fieldLabel: string;
+  jsonKey: string;
+  readEnabled: (status: Record<string, unknown>) => boolean;
+}
+
+async function runBooleanFeatureToggle(
+  spec: BooleanFeatureSpec,
   name: string | undefined,
-  options: ToggleFeatureOptions = {},
-  deps: DeviceCommandDeps = {}
+  options: ToggleFeatureOptions,
+  deps: DeviceCommandDeps
 ): Promise<void> {
   if (options.enable && options.disable) {
     throw new CommandFailure('Pass either --enable or --disable, not both.');
@@ -854,7 +881,7 @@ export async function runDeviceAnalytics(
     );
     throwOnFailure(status);
 
-    const enabled = status.data.analyticsDisabled !== true;
+    const enabled = spec.readEnabled(status.data);
     if (options.json) {
       console.log(
         JSON.stringify(
@@ -862,7 +889,7 @@ export async function runDeviceAnalytics(
             device: status.deviceName,
             deviceId: status.device.id ?? null,
             transport: status.transport,
-            analyticsEnabled: enabled,
+            [spec.jsonKey]: enabled,
           },
           null,
           2
@@ -873,11 +900,13 @@ export async function runDeviceAnalytics(
 
     console.log(
       chalk.blue(
-        `\nAnalytics — ${status.deviceName}` +
+        `\n${spec.heading} — ${status.deviceName}` +
           chalk.dim(` (via ${formatRouteTag(status.transport)})`)
       )
     );
-    console.log(`  Analytics:  ${enabled ? chalk.green('Enabled') : chalk.dim('Disabled')}`);
+    console.log(
+      `  ${spec.fieldLabel}  ${enabled ? chalk.green('Enabled') : chalk.dim('Disabled')}`
+    );
     console.log();
     return;
   }
@@ -886,7 +915,7 @@ export async function runDeviceAnalytics(
   const result = await runDeviceCommand(
     {
       deviceName: name,
-      command: 'analyticsToggle',
+      command: spec.command,
       request: { enabled },
       relayerFallback: true,
       requireOwner: true,
@@ -903,7 +932,7 @@ export async function runDeviceAnalytics(
           device: result.deviceName,
           deviceId: result.device.id ?? null,
           transport: result.transport,
-          analyticsEnabled: enabled,
+          [spec.jsonKey]: enabled,
         },
         null,
         2
@@ -914,7 +943,7 @@ export async function runDeviceAnalytics(
 
   console.log(
     chalk.green(
-      `\n✓ Analytics ${enabled ? 'enabled' : 'disabled'} on ${result.deviceName}` +
+      `\n✓ ${spec.heading} ${enabled ? 'enabled' : 'disabled'} on ${result.deviceName}` +
         chalk.dim(` (via ${formatRouteTag(result.transport)})`)
     )
   );
@@ -922,95 +951,47 @@ export async function runDeviceAnalytics(
 }
 
 /**
- * runDeviceBeta reads (`getDeviceStatus.betaFeaturesEnabled`) or toggles
- * (`betaFeaturesToggle`, owner tier) beta features on an FF1.
+ * runDeviceAnalytics reads (`getDeviceStatus.analyticsDisabled`) or toggles
+ * (`analyticsToggle`, owner tier) anonymous analytics on an FF1.
  */
-export async function runDeviceBeta(
+export function runDeviceAnalytics(
   name: string | undefined,
   options: ToggleFeatureOptions = {},
   deps: DeviceCommandDeps = {}
 ): Promise<void> {
-  if (options.enable && options.disable) {
-    throw new CommandFailure('Pass either --enable or --disable, not both.');
-  }
-  const safeDeps = withJsonSafeNotices(deps, options.json);
-
-  if (!options.enable && !options.disable) {
-    const status = await runDeviceCommand(
-      {
-        deviceName: name,
-        command: 'getDeviceStatus',
-        request: {},
-        relayerFallback: true,
-        retry: true,
-      },
-      safeDeps
-    );
-    throwOnFailure(status);
-
-    const enabled = status.data.betaFeaturesEnabled === true;
-    if (options.json) {
-      console.log(
-        JSON.stringify(
-          {
-            device: status.deviceName,
-            deviceId: status.device.id ?? null,
-            transport: status.transport,
-            betaFeaturesEnabled: enabled,
-          },
-          null,
-          2
-        )
-      );
-      return;
-    }
-
-    console.log(
-      chalk.blue(
-        `\nBeta Features — ${status.deviceName}` +
-          chalk.dim(` (via ${formatRouteTag(status.transport)})`)
-      )
-    );
-    console.log(`  Beta features:  ${enabled ? chalk.green('Enabled') : chalk.dim('Disabled')}`);
-    console.log();
-    return;
-  }
-
-  const enabled = Boolean(options.enable);
-  const result = await runDeviceCommand(
+  return runBooleanFeatureToggle(
     {
-      deviceName: name,
-      command: 'betaFeaturesToggle',
-      request: { enabled },
-      relayerFallback: true,
-      requireOwner: true,
+      command: 'analyticsToggle',
+      heading: 'Analytics',
+      fieldLabel: 'Analytics:',
+      jsonKey: 'analyticsEnabled',
+      readEnabled: (data) => data.analyticsDisabled !== true,
     },
-    safeDeps
+    name,
+    options,
+    deps
   );
-  throwOnFailure(result);
+}
 
-  if (options.json) {
-    console.log(
-      JSON.stringify(
-        {
-          ok: true,
-          device: result.deviceName,
-          deviceId: result.device.id ?? null,
-          transport: result.transport,
-          betaFeaturesEnabled: enabled,
-        },
-        null,
-        2
-      )
-    );
-    return;
-  }
-
-  console.log(
-    chalk.green(
-      `\n✓ Beta features ${enabled ? 'enabled' : 'disabled'} on ${result.deviceName}` +
-        chalk.dim(` (via ${formatRouteTag(result.transport)})`)
-    )
+/**
+ * runDeviceBeta reads (`getDeviceStatus.betaFeaturesEnabled`) or toggles
+ * (`betaFeaturesToggle`, owner tier) beta features on an FF1.
+ */
+export function runDeviceBeta(
+  name: string | undefined,
+  options: ToggleFeatureOptions = {},
+  deps: DeviceCommandDeps = {}
+): Promise<void> {
+  return runBooleanFeatureToggle(
+    {
+      command: 'betaFeaturesToggle',
+      heading: 'Beta features',
+      fieldLabel: 'Beta features:',
+      jsonKey: 'betaFeaturesEnabled',
+      readEnabled: (data) => data.betaFeaturesEnabled === true,
+    },
+    name,
+    options,
+    deps
   );
-  console.log();
 }
