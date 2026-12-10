@@ -300,6 +300,90 @@ describe('runDeviceCommand — plaintext / legacy path', () => {
     assert.match(res.details ?? '', /terminated/);
   });
 
+  test('does not fall back to relayer for a plaintext mutation after an ambiguous ECONNRESET', async () => {
+    let calls = 0;
+    const fetchFn: typeof fetch = async () => {
+      calls += 1;
+      const err = new Error('fetch failed') as Error & { cause?: { code?: string } };
+      err.cause = { code: 'ECONNRESET' };
+      throw err;
+    };
+
+    const res = await runDeviceCommand(
+      { deviceName: 'Office', command: 'sleepNow', retry: false },
+      {
+        fetchFn,
+        controllerStore: store,
+        getTopicIdFn: () => 'topic-123',
+        getRelayerConfigFn: () => ({ baseUrl: 'https://relay.example.com' }),
+      }
+    );
+    assert.equal(res.success, false);
+    assert.equal(calls, 1, 'must not resend a mutation after ambiguous delivery');
+    assert.match(res.error, /Outcome unknown/);
+  });
+
+  test('falls back to relayer for a plaintext mutation on proven connect-phase ECONNREFUSED', async () => {
+    const urls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      urls.push(String(input));
+      if (urls.length === 1) {
+        const err = new Error('fetch failed') as Error & { cause?: { code?: string } };
+        err.cause = { code: 'ECONNREFUSED' };
+        throw err;
+      }
+      return json(200, {
+        message: { ok: true, sleepSchedule: { enabled: false, currentState: 'sleeping' } },
+      });
+    };
+
+    const res = await runDeviceCommand(
+      { deviceName: 'Office', command: 'sleepNow', retry: false },
+      {
+        fetchFn,
+        controllerStore: store,
+        getTopicIdFn: () => 'topic-123',
+        getRelayerConfigFn: () => ({ baseUrl: 'https://relay.example.com' }),
+        noticeFn: () => {},
+      }
+    );
+    assert.equal(res.success, true);
+    assert.equal(res.transport, 'relayer');
+    assert.equal(urls.length, 2);
+  });
+
+  test('returns a structured failure when reading the legacy relayer response body throws', async () => {
+    let calls = 0;
+    const fetchFn: typeof fetch = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new Error('terminated');
+        },
+      } as unknown as Response;
+    };
+
+    const res = await runDeviceCommand(
+      { deviceName: 'Office', command: 'checkStatus', retry: true },
+      {
+        fetchFn,
+        controllerStore: store,
+        lanProbeFn: async () => false,
+        getTopicIdFn: () => 'topic-123',
+        getRelayerConfigFn: () => ({ baseUrl: 'https://relay.example.com' }),
+        noticeFn: () => {},
+      }
+    );
+    assert.equal(res.success, false);
+    assert.equal(res.transport, 'relayer');
+    assert.equal(calls, 1);
+    assert.match(res.error, /relayer broke while reading the response/);
+    assert.match(res.details ?? '', /terminated/);
+  });
+
   test('falls back to legacy relayer when LAN probe reports unreachable and a topic exists', async () => {
     const urls: string[] = [];
     const notices: string[] = [];

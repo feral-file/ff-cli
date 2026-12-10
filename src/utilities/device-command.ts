@@ -32,7 +32,7 @@ import {
   findSecureController,
   runSecureCommand,
 } from './control/secure-transport';
-import { isTransientDeviceNetworkError } from './device-network';
+import { isConnectPhaseNetworkError, isTransientDeviceNetworkError } from './device-network';
 import { resolveConfiguredDevice } from './ff1-compatibility';
 import { plaintextRefusalCode, publicControlCode } from './ff1-device';
 import { sendCastViaRelayer } from './ff1-relayer';
@@ -247,6 +247,7 @@ async function executeDeviceCommand(
     noticeFn,
     lanProbeFn,
     relayerFallback,
+    retry: params.retry ?? false,
   });
 }
 
@@ -320,6 +321,7 @@ async function runOverPlaintextPath(
     noticeFn: (message: string) => void;
     lanProbeFn?: LanProbe;
     relayerFallback: boolean;
+    retry: boolean;
   }
 ): Promise<DeviceCommandResult> {
   const tryRelayer = async (lanError: string): Promise<DeviceCommandResult> => {
@@ -367,14 +369,26 @@ async function runOverPlaintextPath(
       };
     }
 
-    const viaRelayer = await sendCastViaRelayer({
-      baseUrl: relayer.baseUrl,
-      apiKey: relayer.apiKey,
-      topicId,
-      body: { command, request: reqBody },
-      deviceLabel: label,
-      fetchFn: deps.fetchFn,
-    });
+    let viaRelayer: Awaited<ReturnType<typeof sendCastViaRelayer>>;
+    try {
+      viaRelayer = await sendCastViaRelayer({
+        baseUrl: relayer.baseUrl,
+        apiKey: relayer.apiKey,
+        topicId,
+        body: { command, request: reqBody },
+        deviceLabel: label,
+        fetchFn: deps.fetchFn,
+      });
+    } catch (error) {
+      return {
+        success: false,
+        device,
+        deviceName: label,
+        error: `Connection to the FF1 relayer broke while reading the response for "${command}"`,
+        details: (error as Error).message,
+        transport: 'relayer',
+      };
+    }
     const refusal = plaintextRefusalCode(viaRelayer.response);
     if (refusal) {
       const failure = describeControlCode(refusal, label);
@@ -435,15 +449,27 @@ async function runOverPlaintextPath(
       body: JSON.stringify({ command, request: reqBody }),
     });
   } catch (error) {
-    if (isTransientDeviceNetworkError(error)) {
+    // Mutations (`retry: false`) may only fall back to the relayer when the
+    // failure is proven connect-phase (the request never reached the FF1).
+    // Ambiguous post-connect errors (ECONNRESET, bare `fetch failed`) must
+    // not be resent over another route.
+    const canFallback = deps.retry
+      ? isTransientDeviceNetworkError(error)
+      : isConnectPhaseNetworkError(error);
+    if (canFallback) {
       return tryRelayer((error as Error).message);
     }
+    const ambiguous = !deps.retry && isTransientDeviceNetworkError(error);
     return {
       success: false,
       device,
       deviceName: label,
-      error: `Failed to send "${command}" to "${label}"`,
-      details: (error as Error).message,
+      error: ambiguous
+        ? `Outcome unknown: connection to "${label}" broke after sending "${command}"`
+        : `Failed to send "${command}" to "${label}"`,
+      details: ambiguous
+        ? `${(error as Error).message}. Check the FF1 before running the command again.`
+        : (error as Error).message,
       transport: 'lan',
     };
   }

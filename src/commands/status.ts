@@ -69,7 +69,12 @@ export const statusCommand = new Command('status')
         try {
           explicitKey = resolveExplicitSigningKey(options);
         } catch (error) {
-          console.log(chalk.red((error as Error).message));
+          const message = (error as Error).message;
+          if (options.json) {
+            console.log(JSON.stringify({ error: message }, null, 2));
+          } else {
+            console.log(chalk.red(message));
+          }
           process.exit(1);
         }
 
