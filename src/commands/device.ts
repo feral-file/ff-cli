@@ -5,7 +5,6 @@ import { findConfiguredDeviceIndex, findExistingDeviceEntry } from '../utilities
 import { normalizeDeviceHost } from '../utilities/device-normalize';
 import { upsertDevice } from '../utilities/device-upsert';
 import { promoteDeviceToDefault } from '../utilities/device-default';
-import { renameDevice } from '../utilities/device-rename';
 import { readConfigFile, resolveExistingConfigPath } from './helpers/config-files';
 import { discoverAndSelectDevice } from './helpers/device-discovery';
 import { createPrompt, promptYesNo } from './helpers/prompt';
@@ -19,6 +18,17 @@ import {
   runRevoke,
   runUnpair,
 } from './helpers/device-control';
+import {
+  type DeviceRenameOptions,
+  type DeviceStatusOptions,
+  type ScheduleCommandOptions,
+  type SleepToggleOptions,
+  runDeviceRename,
+  runDeviceSchedule,
+  runDeviceSleep,
+  runDeviceStatus,
+  runDeviceWake,
+} from './helpers/device-settings';
 import { persistDeviceRemoval } from './helpers/device-removal';
 import { fetchWithTimeout } from '../utilities/http';
 import { readDeviceStatus } from '../utilities/support-report';
@@ -78,6 +88,47 @@ deviceCommand
   .option('--close', 'Accept commands only from paired controllers, on its network too')
   .action(async (name: string | undefined, options: LanOptions) => {
     await runControlAction('Error:', () => runLan(name, options));
+  });
+
+deviceCommand
+  .command('status')
+  .description('Show live status, sleep state, and playback for a configured FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--json', 'Print raw JSON status for scripts and agents')
+  .action(async (name: string | undefined, options: DeviceStatusOptions) => {
+    await runControlAction('Error:', () => runDeviceStatus(name, options));
+  });
+
+deviceCommand
+  .command('sleep')
+  .description('Put a configured FF1 into sleep mode now')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: SleepToggleOptions) => {
+    await runControlAction('Error:', () => runDeviceSleep(name, options));
+  });
+
+deviceCommand
+  .command('wake')
+  .description('Wake a configured FF1 from sleep mode now')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: SleepToggleOptions) => {
+    await runControlAction('Error:', () => runDeviceWake(name, options));
+  });
+
+deviceCommand
+  .command('schedule')
+  .description('Read or update the sleep schedule on a configured FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--enable', 'Enable the sleep schedule')
+  .option('--disable', 'Disable the sleep schedule')
+  .option('--sleep <HH:MM>', 'Daily sleep time in 24-hour HH:MM (device local time)')
+  .option('--wake <HH:MM>', 'Daily wake time in 24-hour HH:MM (device local time)')
+  .option('--days <days>', 'Active days (comma-separated sun..sat, or all, weekdays, weekends)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: ScheduleCommandOptions) => {
+    await runControlAction('Error:', () => runDeviceSchedule(name, options));
   });
 
 deviceCommand
@@ -422,51 +473,15 @@ deviceCommand
 
 deviceCommand
   .command('rename')
-  .description('Rename a configured FF1 device (host, API key, and default status are untouched)')
+  .description(
+    'Rename an FF1 on the device and sync local config, or --clear to reset to serial (owner only)'
+  )
   .argument('<name>', 'Current device name or host')
-  .argument('<new-name>', 'New device name')
-  .action(async (name: string, newName: string) => {
-    try {
-      const configPath = await resolveExistingConfigPath();
-      if (!configPath) {
-        console.log(chalk.red('config.json not found'));
-        console.log(chalk.dim('Run: ff-cli setup'));
-        process.exit(1);
-      }
-
-      const config = await readConfigFile(configPath);
-      const existingDevices = config.ff1Devices?.devices || [];
-
-      if (existingDevices.length === 0) {
-        console.log(chalk.yellow('\nNo devices configured'));
-        console.log(chalk.dim('Run: ff-cli device add\n'));
-        process.exit(1);
-      }
-
-      let result;
-      try {
-        result = renameDevice(existingDevices, name, newName);
-      } catch (error) {
-        console.error(chalk.red(`\n${(error as Error).message}`));
-        const names = existingDevices.map((d) => d.name || d.host).join(', ');
-        console.log(chalk.dim(`Available devices: ${names}\n`));
-        process.exit(1);
-      }
-
-      if (result.unchanged) {
-        console.log(chalk.dim(`\n"${result.renamed.name}" is already named that.\n`));
-        return;
-      }
-
-      config.ff1Devices = { devices: result.devices };
-      await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf-8');
-
-      const from = result.previousName || result.renamed.host;
-      console.log(chalk.green(`\nRenamed device: ${from} → ${result.renamed.name}\n`));
-    } catch (error) {
-      console.error(chalk.red('\nError:'), (error as Error).message);
-      process.exit(1);
-    }
+  .argument('[new-name]', 'New device name (omit when using --clear)')
+  .option('--clear', 'Clear the on-device name and fall back to the device serial')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string, newName: string | undefined, options: DeviceRenameOptions) => {
+    await runControlAction('Error:', () => runDeviceRename(name, newName, options));
   });
 
 deviceCommand

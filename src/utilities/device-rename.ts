@@ -11,9 +11,10 @@ export interface RenameDeviceResult {
 }
 
 /**
- * Rename a configured device without touching host, apiKey, topicID, or list
- * position — a pure config edit that needs no discovery or network access
- * (unlike `device add`, whose update path requires the host or mDNS).
+ * Pure config-list helper for `ff-cli device rename`: validates the new name
+ * and updates the matching entry in place without touching host, apiKey,
+ * topicID, or list position. Network syncing to the FF1 (`setDeviceName`) is
+ * handled by the caller (`runDeviceRename`).
  *
  * Matches by name (case-insensitive) or by host URL, mirroring `device remove`
  * so unnamed legacy entries can still be targeted (renaming gives them a name

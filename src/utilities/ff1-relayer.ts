@@ -208,7 +208,20 @@ export async function sendCastViaRelayer(input: {
     };
   }
 
-  const bodyText = (await response.text()).trim();
+  let bodyText: string;
+  try {
+    bodyText = (await response.text()).trim();
+  } catch (error) {
+    // Return a structured failure with no HTTP status or relayer error id so
+    // callers treat an ambiguous mid-body disconnect as unknown outcome and
+    // never resend a command that may already have been delivered.
+    const reason = (error as Error).message;
+    return {
+      success: false,
+      error: `Connection to the FF1 relayer broke while reading the response: ${reason}`,
+      details: reason,
+    };
+  }
   // HTTP status is authoritative for gateway failures. A non-2xx body is only
   // probed for ff-relayer's error id (relayerHttpFailure) and never fails on
   // it, so an HTML/plain-text 401 cannot hide the actionable missing-key
