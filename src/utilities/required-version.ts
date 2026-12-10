@@ -64,6 +64,7 @@ export const REQUIRED_VERSION_COMMANDS: ReadonlySet<string> = new Set([
   'device series-playback',
   'device analytics',
   'device beta',
+  'device auto-update',
   'device rename',
   'device unpair',
   'device add',

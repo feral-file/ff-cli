@@ -385,6 +385,7 @@ You can also manage devices independently with:
 - `ff-cli device content-policy [name]` – Read or update `--mature <on|off>` and `--strict-personal <on|off>` (writes require owner).
 - `ff-cli device series-playback [name]` – Read or set `--set <auto|first|full|random>` (writes require owner; `auto` clears the override).
 - `ff-cli device analytics [name]` / `ff-cli device beta [name]` – Read or toggle `--enable` / `--disable` (writes require owner).
+- `ff-cli device auto-update [name]` – Read or set whether an FF1 installs scheduled software updates automatically (`--on` / `--off`; changing requires owner).
 - `ff-cli device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to clear the on-device name back to the serial fallback (owner only; host, API key, and default status are untouched; also accepts the host URL as the identifier).
 - `ff-cli device remove <name>` – Remove a device by name.
 - `ff-cli device default <name>` – Promote a device to the top of the list so it is used when `-d` is omitted.

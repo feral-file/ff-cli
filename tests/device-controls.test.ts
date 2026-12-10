@@ -20,6 +20,7 @@ import {
   parseDurationSetting,
   parsePanelAction,
   parsePercent,
+  runDeviceAutoUpdate,
   runDeviceDuration,
   runDevicePanel,
   runDeviceReboot,
@@ -360,5 +361,57 @@ describe('device reboot', () => {
 
     const jsonOut = await captureLog(() => runDeviceReboot('Office', { json: true }, deps));
     assert.equal(JSON.parse(jsonOut).rebootRequested, true);
+  });
+});
+
+describe('device auto-update', () => {
+  test('reads current automatic update setting via getAutoUpdate', async () => {
+    const { commands, deps } = enrolledFF1(() => ({
+      ok: true,
+      res: { ok: true, autoUpdate: true },
+    }));
+
+    const out = await captureLog(() => runDeviceAutoUpdate('Office', {}, deps));
+    assert.deepEqual(commands[0], { cmd: 'getAutoUpdate', req: {} });
+    assert.match(out, /Automatic updates:\s+.*On/);
+
+    const jsonOut = await captureLog(() => runDeviceAutoUpdate('Office', { json: true }, deps));
+    assert.equal(JSON.parse(jsonOut).autoUpdate, true);
+  });
+
+  test('sets automatic updates via setAutoUpdate (--off and --on)', async () => {
+    const { commands, deps } = enrolledFF1((claims) => ({
+      ok: true,
+      res: { ok: true, autoUpdate: (claims.req as { autoUpdate: boolean }).autoUpdate },
+    }));
+
+    const offOut = await captureLog(() => runDeviceAutoUpdate('Office', { off: true }, deps));
+    assert.deepEqual(commands[0], { cmd: 'setAutoUpdate', req: { autoUpdate: false } });
+    assert.match(offOut, /Automatic updates turned off on Office/);
+
+    const onJson = await captureLog(() =>
+      runDeviceAutoUpdate('Office', { on: true, json: true }, deps)
+    );
+    assert.deepEqual(commands[1], { cmd: 'setAutoUpdate', req: { autoUpdate: true } });
+    const parsed = JSON.parse(onJson);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.autoUpdate, true);
+  });
+
+  test('rejects passing both --on and --off and fails cleanly when firmware omits autoUpdate', async () => {
+    const { commands, deps } = enrolledFF1(() => ({ ok: true, res: { ok: true } }));
+
+    await assert.rejects(
+      () => runDeviceAutoUpdate('Office', { on: true, off: true }, deps),
+      CommandFailure
+    );
+    assert.equal(commands.length, 0);
+
+    await assert.rejects(
+      () => runDeviceAutoUpdate('Office', {}, deps),
+      (err: unknown) =>
+        err instanceof CommandFailure && /did not report automatic update state/i.test(err.message)
+    );
+    assert.equal(commands.length, 1);
   });
 });

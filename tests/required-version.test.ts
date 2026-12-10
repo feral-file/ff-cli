@@ -205,6 +205,7 @@ describe('required-version gated commands', () => {
     assert.deepEqual([...REQUIRED_VERSION_COMMANDS].sort(), [
       'device add',
       'device analytics',
+      'device auto-update',
       'device beta',
       'device content-policy',
       'device controllers',
@@ -282,6 +283,7 @@ describe('required-version gated commands', () => {
     ['device', 'series-playback'],
     ['device', 'analytics'],
     ['device', 'beta'],
+    ['device', 'auto-update'],
     ['device', 'rename', 'x', 'y'],
     ['device', 'unpair', '-y'],
     ['device', 'add', '--host', 'http://127.0.0.1:1', '--name', 'x'],

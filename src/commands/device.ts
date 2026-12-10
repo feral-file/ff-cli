@@ -30,12 +30,14 @@ import {
   runDeviceWake,
 } from './helpers/device-settings';
 import {
+  type AutoUpdateOptions,
   type DisplaySettingsOptions,
   type DurationOptions,
   type PanelOptions,
   type RebootOptions,
   type RotateOptions,
   type VolumeOptions,
+  runDeviceAutoUpdate,
   runDeviceDuration,
   runDevicePanel,
   runDeviceReboot,
@@ -310,6 +312,19 @@ deviceCommand
   .option('--json', 'Print raw JSON response')
   .action(async (name: string | undefined, options: ToggleFeatureOptions) => {
     await runControlAction('Error:', () => runDeviceBeta(name, options));
+  });
+
+deviceCommand
+  .command('auto-update')
+  .description(
+    'Read or set whether a configured FF1 installs scheduled software updates automatically (changing requires owner)'
+  )
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--on', 'Enable automatic software updates (owner only)')
+  .option('--off', 'Disable automatic software updates (owner only)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: AutoUpdateOptions) => {
+    await runControlAction('Error:', () => runDeviceAutoUpdate(name, options));
   });
 
 deviceCommand
