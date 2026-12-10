@@ -168,8 +168,12 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device controllers [name]` – List an FF1's paired controllers, Play sites with a display grant, and pending requests (owner only)
 - `device revoke <controller-id> [name]` – Revoke a controller or deny its pending request (owner only)
 - `device lan --open|--close [name]` – Open or close LAN control: when open, anyone on the FF1's network can display art and read its status without pairing (owner only)
+- `device status [name]` – Show live FF1 status, sleep state/schedule, and what is displaying (same as `ff-cli status <name>`; `--json` for raw output)
+- `device sleep [name]` – Put an FF1 into sleep mode now (`--json` for raw output)
+- `device wake [name]` – Wake an FF1 from sleep mode now (`--json` for raw output)
+- `device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`)
 - `device unpair [name]` – Revoke ff-cli's own access on the FF1 (best effort), then delete its controller keys (always asks first; `-y, --yes` skips)
-- `device rename <name> <new-name>` – Rename a configured FF1 device (host, API key, and default status are untouched)
+- `device rename <name> <new-name>` – Rename an FF1 on the device and sync local config (owner only; host, API key, and default status are untouched)
 - `device remove <name>` – Remove a configured FF1 device
 - `device default <name>` – Set the default FF1 device (used when `-d` is omitted)
 - `config <init|show|validate>` – Manage configuration

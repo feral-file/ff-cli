@@ -46,6 +46,11 @@ export const REQUIRED_VERSION_COMMANDS: ReadonlySet<string> = new Set([
   'device controllers',
   'device revoke',
   'device lan',
+  'device status',
+  'device sleep',
+  'device wake',
+  'device schedule',
+  'device rename',
   'device unpair',
   'device add',
 ]);
@@ -65,7 +70,27 @@ export interface RequiredVersionDeps {
 }
 
 /** CommandNode is the part of a commander Command that names its path. */
-type CommandNode = { name(): string; parent?: CommandNode | null };
+type CommandNode = {
+  name(): string;
+  parent?: CommandNode | null;
+  args?: string[];
+  opts?: () => Record<string, unknown>;
+};
+
+function isGatedCommand(command: CommandNode): boolean {
+  const pathName = commandPath(command);
+  if (REQUIRED_VERSION_COMMANDS.has(pathName)) {
+    return true;
+  }
+  // `ff-cli status <device>` and `ff-cli status -d <device>` contact an FF1;
+  // bare `ff-cli status` and `ff-cli status --key ...` remain local-only.
+  if (pathName === 'status') {
+    const hasDeviceArg = Array.isArray(command.args) && command.args.length > 0;
+    const hasDeviceOpt = Boolean(command.opts && command.opts().device);
+    return hasDeviceArg || hasDeviceOpt;
+  }
+  return false;
+}
 
 /**
  * commandPath is a command's names from below the program root, joined by
@@ -191,7 +216,7 @@ export async function enforceRequiredVersion(
   command: CommandNode,
   installed: string
 ): Promise<void> {
-  if (!REQUIRED_VERSION_COMMANDS.has(commandPath(command))) {
+  if (!isGatedCommand(command)) {
     return;
   }
   const message = await unsupportedVersionMessage(installed);
