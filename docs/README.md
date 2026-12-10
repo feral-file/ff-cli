@@ -2,8 +2,6 @@
 
 ff-cli is a set of deterministic commands for building DP-1 (Display Protocol 1) playlists and displaying them on an Art Computer. There's no built-in chat — natural language belongs in your coding agent (Claude Code, Codex), which drives ff-cli through the `ff-control` skill. No LLM API key required. This doc covers install, config, and day‑to‑day usage.
 
-For project-level planning and future agentic work, see `./PROJECT_SPEC.md`.
-
 ## Install
 
 ```bash

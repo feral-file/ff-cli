@@ -42,7 +42,7 @@ TDD is the default discipline for behavior changes. For small, low-risk fixes, t
 
 ## Repo-specific implementation rules
 
-- Docs may only be updated in `/docs/README.md`, `/docs/EXAMPLES.md`, `/docs/CONFIGURATION.md`, `/docs/RELEASING.md`, or `/docs/PROJECT_SPEC.md`.
+- Docs may only be updated in `/docs/README.md`, `/docs/EXAMPLES.md`, `/docs/CONFIGURATION.md`, or `/docs/RELEASING.md`.
 - Do not add new root or `/docs` process documents beyond the approved set above.
 - Only update docs when behavior, usage, operations, or user-facing output changes.
 - Config priority remains `config.json` > `.env` > defaults. Validate config before use.
@@ -62,14 +62,13 @@ Until those rules are defined, prefer conservative changes that improve clarity 
 
 Before implementing a major feature, flow change, refactor, or architectural update:
 
-1. Read `docs/PROJECT_SPEC.md`.
-2. Read the relevant docs and source files for the affected area.
-3. Summarize current behavior, constraints, and invariants.
-4. Write or update a short spec or design note in the handoff if no formal artifact exists.
-5. Break the work into concrete tasks.
-6. Identify expected behaviors and verification steps.
-7. Add or update tests before implementation where behavior changes.
-8. Then implement, carrying forward the relevant design constraints in code comments when the resulting code would otherwise lose that context.
+1. Read the relevant docs and source files for the affected area.
+2. Summarize current behavior, constraints, and invariants.
+3. Write or update a short spec or design note in the handoff if no formal artifact exists.
+4. Break the work into concrete tasks.
+5. Identify expected behaviors and verification steps.
+6. Add or update tests before implementation where behavior changes.
+7. Then implement, carrying forward the relevant design constraints in code comments when the resulting code would otherwise lose that context.
 
 If no relevant spec or current-state summary exists for a substantial change, do not jump straight to implementation.
 
