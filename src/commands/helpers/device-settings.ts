@@ -642,39 +642,26 @@ function summarizePlayback(playerStatus: Record<string, unknown> | null): {
         : items?.length;
 
   // FF1 defines `index` against playback order (`playerStatus.items`), which
-  // differs from `playlist.items` when shuffled. Prefer `currentItem`, then
-  // `playerStatus.items[index]`, and only fall back to `playlist.items[index]`.
-  let currentWorkTitle: string | undefined;
-  if (playerStatus.currentItem && typeof playerStatus.currentItem === 'object') {
-    const item = playerStatus.currentItem as Record<string, unknown>;
-    if (typeof item.title === 'string' && item.title.trim()) {
-      currentWorkTitle = item.title.trim();
-    }
-  }
-  if (
-    !currentWorkTitle &&
-    playbackItems &&
-    index !== undefined &&
-    index >= 0 &&
-    index < playbackItems.length
-  ) {
-    const item = playbackItems[index];
-    if (typeof item?.title === 'string' && item.title.trim()) {
-      currentWorkTitle = item.title.trim();
-    }
-  }
-  if (
-    !currentWorkTitle &&
-    playlistItems &&
-    index !== undefined &&
-    index >= 0 &&
-    index < playlistItems.length
-  ) {
-    const item = playlistItems[index];
-    if (typeof item?.title === 'string' && item.title.trim()) {
-      currentWorkTitle = item.title.trim();
-    }
-  }
+  // differs from `playlist.items` when shuffled. Resolve the authoritative
+  // current item first (`currentItem`, else `playerStatus.items[index]`, and
+  // `playlist.items[index]` only when neither playback-order source exists) so
+  // an untitled current item never borrows another work's title.
+  const authoritativeItem =
+    playerStatus.currentItem && typeof playerStatus.currentItem === 'object'
+      ? (playerStatus.currentItem as Record<string, unknown>)
+      : playbackItems && index !== undefined && index >= 0 && index < playbackItems.length
+        ? playbackItems[index]
+        : !playbackItems &&
+            playlistItems &&
+            index !== undefined &&
+            index >= 0 &&
+            index < playlistItems.length
+          ? playlistItems[index]
+          : undefined;
+  const currentWorkTitle =
+    typeof authoritativeItem?.title === 'string' && authoritativeItem.title.trim()
+      ? authoritativeItem.title.trim()
+      : undefined;
 
   const flags: string[] = [];
   if (isPaused) {

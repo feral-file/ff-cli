@@ -306,6 +306,13 @@ describe('ff-cli unified status and sleep/wake CLI integration', () => {
       assert.equal(missingKey.status, 1);
       const missingParsed = JSON.parse(missingKey.stdout);
       assert.match(missingParsed.error, /missing\.key|ENOENT/i);
+
+      writeFileSync(join(emptyDir, 'config.json'), '{', 'utf-8');
+      const corruptConfig = await runCli(emptyDir, ['status', '--json'], join(emptyDir, '.xdg'));
+      assert.equal(corruptConfig.status, 1);
+      const corruptParsed = JSON.parse(corruptConfig.stdout);
+      assert.equal(typeof corruptParsed.error, 'string');
+      assert.ok(corruptParsed.error.length > 0);
     } finally {
       rmSync(emptyDir, { recursive: true, force: true });
     }

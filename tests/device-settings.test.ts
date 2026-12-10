@@ -504,6 +504,36 @@ describe('device status', () => {
     assert.doesNotMatch(out, /Work: First/);
   });
 
+  test('does not borrow another shuffled item title when current playback item is untitled', async () => {
+    const { deps } = enrolledFF1('controller', (claims) => {
+      if (claims.cmd === 'getDeviceStatus') {
+        return {
+          ok: true,
+          res: { contract: '2', deviceName: 'Office', installedVersion: '3.2.4' },
+        };
+      }
+      return {
+        ok: true,
+        res: {
+          message: {
+            ok: true,
+            index: 0,
+            shuffle: true,
+            playlist: {
+              title: 'Shuffled Show',
+              items: [{ title: 'First' }, {}],
+            },
+            items: [{}, { title: 'First' }],
+          },
+        },
+      };
+    });
+
+    const out = await captureLog(() => runDeviceStatus('Office', {}, deps));
+    assert.match(out, /Shuffled Show — item 1\/2 \(shuffle\)/);
+    assert.doesNotMatch(out, /Work: First/);
+  });
+
   test('still prints device status when checkStatus fails', async () => {
     const { deps } = enrolledFF1('controller', (claims) => {
       if (claims.cmd === 'getDeviceStatus') {

@@ -34,18 +34,22 @@ export const statusCommand = new Command('status')
     ) => {
       try {
         if (deviceArg && options.device && deviceArg !== options.device) {
-          console.error(
-            chalk.red('\nError:'),
-            'Specify a device either as an argument or with --device, not both.'
-          );
+          const message = 'Specify a device either as an argument or with --device, not both.';
+          if (options.json) {
+            console.log(JSON.stringify({ error: message }, null, 2));
+          } else {
+            console.error(chalk.red('\nError:'), message);
+          }
           process.exit(1);
         }
         const targetDevice = deviceArg ?? options.device;
         if (targetDevice && (options.key !== undefined || options.keyFile !== undefined)) {
-          console.error(
-            chalk.red('\nError:'),
-            '--key/--key-file cannot be combined with a device target.'
-          );
+          const message = '--key/--key-file cannot be combined with a device target.';
+          if (options.json) {
+            console.log(JSON.stringify({ error: message }, null, 2));
+          } else {
+            console.error(chalk.red('\nError:'), message);
+          }
           process.exit(1);
         }
         if (targetDevice) {
@@ -53,11 +57,19 @@ export const statusCommand = new Command('status')
             await runDeviceStatus(targetDevice, { json: options.json });
             return;
           } catch (error) {
-            console.error(chalk.red('\nError:'), (error as Error).message);
-            if (error instanceof CommandFailure && error.details) {
-              console.error(chalk.dim(error.details));
+            const message = (error as Error).message;
+            const details = error instanceof CommandFailure ? error.details : undefined;
+            if (options.json) {
+              console.log(
+                JSON.stringify({ error: message, ...(details ? { details } : {}) }, null, 2)
+              );
+            } else {
+              console.error(chalk.red('\nError:'), message);
+              if (details) {
+                console.error(chalk.dim(details));
+              }
+              console.error();
             }
-            console.error();
             process.exit(1);
           }
         }
@@ -303,7 +315,12 @@ export const statusCommand = new Command('status')
           process.exit(1);
         }
       } catch (error) {
-        console.error(chalk.red('\nStatus check failed:'), (error as Error).message);
+        const message = (error as Error).message;
+        if (options.json) {
+          console.log(JSON.stringify({ error: message }, null, 2));
+        } else {
+          console.error(chalk.red('\nStatus check failed:'), message);
+        }
         process.exit(1);
       }
     }
