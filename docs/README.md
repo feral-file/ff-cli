@@ -172,6 +172,12 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device sleep [name]` – Put an FF1 into sleep mode now (`--json` for raw output)
 - `device wake [name]` – Wake an FF1 from sleep mode now (`--json` for raw output)
 - `device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`)
+- `device rotate [name]` – Rotate screen orientation by 90 degrees (`--counterclockwise`, `--json`)
+- `device volume [name]` – Read or set system volume and mute (`--set <0-100>`, `--mute`, `--unmute`, `--json`)
+- `device panel [name]` – Read or adjust attached monitor DDC/CI panel settings (one setting per command: `--brightness <0-100>`, `--contrast <0-100>`, `--volume <0-100>`, `--mute <on|off>`, `--power <on|standby|off>`, `--json`)
+- `device settings [name]` – Read or update saved display settings (`--framing <artwork|fit|fill>`, `--scaling <fit|fill|stretch|auto>`, `--tombstone <timed|on|off>`, `--json`)
+- `device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`, `--json`)
+- `device reboot [name]` – Reboot an FF1 (`--json`)
 - `device unpair [name]` – Revoke ff-cli's own access on the FF1 (best effort), then delete its controller keys (always asks first; `-y, --yes` skips)
 - `device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to reset to the serial fallback (owner only; host, API key, and default status are untouched)
 - `device remove <name>` – Remove a configured FF1 device
@@ -568,6 +574,14 @@ ff-cli device sleep office
 ff-cli device wake office
 ff-cli device schedule office
 ff-cli device schedule office --enable --sleep 22:00 --wake 07:30 --days weekdays
+
+# Display, audio, panel (DDC), and reboot controls
+ff-cli device rotate office
+ff-cli device volume office --set 50
+ff-cli device panel office --brightness 70
+ff-cli device settings office --framing artwork --tombstone timed
+ff-cli device duration office --set 60
+ff-cli device reboot office
 
 # Rename an FF1 on-device and sync local config (owner only)
 ff-cli device rename kitchen gallery

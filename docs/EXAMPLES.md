@@ -1008,6 +1008,14 @@ npm run dev -- device sleep kitchen
 npm run dev -- device wake kitchen
 npm run dev -- device schedule kitchen --enable --sleep 22:00 --wake 07:30 --days weekdays
 
+# Display, audio, panel (DDC), and reboot controls
+npm run dev -- device rotate kitchen
+npm run dev -- device volume kitchen --set 50
+npm run dev -- device panel kitchen --brightness 70
+npm run dev -- device settings kitchen --framing artwork --tombstone timed
+npm run dev -- device duration kitchen --set auto
+npm run dev -- device reboot kitchen
+
 # Rename an FF1 on-device and sync local config (owner only)
 npm run dev -- device rename kitchen gallery
 npm run dev -- device rename gallery --clear

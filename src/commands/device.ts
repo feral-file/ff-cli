@@ -29,6 +29,20 @@ import {
   runDeviceStatus,
   runDeviceWake,
 } from './helpers/device-settings';
+import {
+  type DisplaySettingsOptions,
+  type DurationOptions,
+  type PanelOptions,
+  type RebootOptions,
+  type RotateOptions,
+  type VolumeOptions,
+  runDeviceDuration,
+  runDevicePanel,
+  runDeviceReboot,
+  runDeviceRotate,
+  runDeviceSettings,
+  runDeviceVolume,
+} from './helpers/device-controls';
 import { persistDeviceRemoval } from './helpers/device-removal';
 import { fetchWithTimeout } from '../utilities/http';
 import { readDeviceStatus } from '../utilities/support-report';
@@ -129,6 +143,73 @@ deviceCommand
   .option('--json', 'Print raw JSON response')
   .action(async (name: string | undefined, options: ScheduleCommandOptions) => {
     await runControlAction('Error:', () => runDeviceSchedule(name, options));
+  });
+
+deviceCommand
+  .command('rotate')
+  .description('Rotate screen orientation by 90 degrees (clockwise by default)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--counterclockwise', 'Rotate 90 degrees counterclockwise instead of clockwise')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: RotateOptions) => {
+    await runControlAction('Error:', () => runDeviceRotate(name, options));
+  });
+
+deviceCommand
+  .command('volume')
+  .description('Read or set system audio volume and mute state on a configured FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--set <0-100>', 'Set system volume percentage (0–100)')
+  .option('--mute', 'Mute system audio')
+  .option('--unmute', 'Unmute system audio')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: VolumeOptions) => {
+    await runControlAction('Error:', () => runDeviceVolume(name, options));
+  });
+
+deviceCommand
+  .command('panel')
+  .description('Read or adjust attached monitor DDC/CI panel settings (one setting per command)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--brightness <0-100>', 'Set monitor brightness (0–100)')
+  .option('--contrast <0-100>', 'Set monitor contrast (0–100)')
+  .option('--volume <0-100>', 'Set monitor speaker volume (0–100)')
+  .option('--mute <on|off>', 'Set monitor speaker mute (on or off)')
+  .option('--power <on|standby|off>', 'Set monitor power state (on, standby, or off)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: PanelOptions) => {
+    await runControlAction('Error:', () => runDevicePanel(name, options));
+  });
+
+deviceCommand
+  .command('settings')
+  .description('Read or update saved display settings (framing, scaling, tombstone) on an FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--framing <mode>', 'Set standing framing preference (artwork, fit, or fill)')
+  .option('--scaling <mode>', 'Set fallback scaling mode (fit, fill, stretch, or auto)')
+  .option('--tombstone <mode>', 'Set artwork label mode (timed, on, or off)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: DisplaySettingsOptions) => {
+    await runControlAction('Error:', () => runDeviceSettings(name, options));
+  });
+
+deviceCommand
+  .command('duration')
+  .description('Read or set the default item duration override on a configured FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--set <seconds|auto>', 'Set default duration in seconds, or "auto" to follow playlists')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: DurationOptions) => {
+    await runControlAction('Error:', () => runDeviceDuration(name, options));
+  });
+
+deviceCommand
+  .command('reboot')
+  .description('Reboot a configured FF1')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: RebootOptions) => {
+    await runControlAction('Error:', () => runDeviceReboot(name, options));
   });
 
 deviceCommand
