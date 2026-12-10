@@ -559,8 +559,19 @@ ff-cli device add
 # Add a device non-interactively
 ff-cli device add --host 192.168.1.100 --name kitchen --id FF1-XXXXXXXX
 
-# Rename a device (host, API key, and default status are untouched)
+# Show live device status, sleep state, and playback (LAN or relayer)
+ff-cli device status office
+ff-cli status office --json
+
+# Sleep, wake, and manage the sleep schedule
+ff-cli device sleep office
+ff-cli device wake office
+ff-cli device schedule office
+ff-cli device schedule office --enable --sleep 22:00 --wake 07:30 --days weekdays
+
+# Rename an FF1 on-device and sync local config (owner only)
 ff-cli device rename kitchen gallery
+ff-cli device rename gallery --clear
 
 # Remove a device by name
 ff-cli device remove kitchen

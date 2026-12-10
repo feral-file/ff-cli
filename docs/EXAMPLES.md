@@ -999,8 +999,18 @@ npm run dev -- device add
 # Add a device non-interactively
 npm run dev -- device add --host 192.168.1.100 --name kitchen
 
-# Rename a device (host, API key, and default status are untouched)
+# Show live status, sleep state, and playback for a device
+npm run dev -- device status kitchen
+npm run dev -- status kitchen --json
+
+# Sleep, wake, and configure the sleep schedule
+npm run dev -- device sleep kitchen
+npm run dev -- device wake kitchen
+npm run dev -- device schedule kitchen --enable --sleep 22:00 --wake 07:30 --days weekdays
+
+# Rename an FF1 on-device and sync local config (owner only)
 npm run dev -- device rename kitchen gallery
+npm run dev -- device rename gallery --clear
 
 # Remove a device by name
 npm run dev -- device remove kitchen

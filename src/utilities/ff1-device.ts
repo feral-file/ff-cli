@@ -713,7 +713,7 @@ export function publicControlCode(status: number, body: string): string | undefi
  * @param response - Parsed relayer response
  * @returns A §4.4 code, or undefined
  */
-function plaintextRefusalCode(response: unknown): string | undefined {
+export function plaintextRefusalCode(response: unknown): string | undefined {
   let current: unknown = response;
   for (let depth = 0; depth < 3 && current && typeof current === 'object'; depth += 1) {
     const record = current as Record<string, unknown>;

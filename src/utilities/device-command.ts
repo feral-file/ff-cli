@@ -34,21 +34,10 @@ import {
 } from './control/secure-transport';
 import { isTransientDeviceNetworkError } from './device-network';
 import { resolveConfiguredDevice } from './ff1-compatibility';
-import { publicControlCode } from './ff1-device';
+import { plaintextRefusalCode, publicControlCode } from './ff1-device';
 import { sendCastViaRelayer } from './ff1-relayer';
 import { defaultDeadlineFetch } from './http';
 import { getTopicId } from './topic-store';
-
-// PUBLIC_CONTROL_CODES mirrors ff1-control-v1 §4.4 for legacy relayer refusals.
-const PUBLIC_CONTROL_CODES = new Set([
-  'bad_envelope',
-  'unknown_controller',
-  'bad_signature',
-  'enrollment_required',
-  'envelope_required',
-  'locked',
-  'lan_only',
-]);
 
 export interface DeviceCommandParams {
   /** Target configured device name (ignored when `device` is supplied). */
@@ -149,23 +138,6 @@ function extractErrorMessage(body: Record<string, unknown>): string | undefined 
         return code.trim();
       }
     }
-  }
-  return undefined;
-}
-
-function plaintextRefusalCode(response: unknown): string | undefined {
-  let current: unknown = response;
-  for (let depth = 0; depth < 3 && current && typeof current === 'object'; depth += 1) {
-    const record = current as Record<string, unknown>;
-    const error = record.error as unknown;
-    const code =
-      record.ok === false && typeof error === 'string'
-        ? error
-        : (error as { code?: unknown } | undefined)?.code;
-    if (typeof code === 'string' && PUBLIC_CONTROL_CODES.has(code)) {
-      return code;
-    }
-    current = record.message;
   }
   return undefined;
 }
@@ -478,6 +450,17 @@ async function runOverPlaintextPath(
 
   const bodyText = (await response.text()).trim();
   if (!response.ok) {
+    if (response.status === 429) {
+      return {
+        success: false,
+        device,
+        deviceName: label,
+        error: `Device "${label}" is busy and rate-limited the command`,
+        details: 'Wait a few seconds and try again.',
+        code: 'rate_limited',
+        transport: 'lan',
+      };
+    }
     const code = publicControlCode(response.status, bodyText);
     if (code) {
       const failure = describeControlCode(code, label);

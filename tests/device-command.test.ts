@@ -254,6 +254,23 @@ describe('runDeviceCommand — plaintext / legacy path', () => {
     assert.match(res.details ?? '', /ff-cli device pair/);
   });
 
+  test('maps 429 Too Many Requests on plaintext LAN to rate-limit guidance', async () => {
+    const fetchFn: typeof fetch = async () =>
+      new Response('Too many commands, slow down', {
+        status: 429,
+        statusText: 'Too Many Requests',
+      });
+
+    const res = await runDeviceCommand(
+      { deviceName: 'Office', command: 'setSleepSchedule', request: { enabled: true } },
+      { fetchFn, controllerStore: store, getTopicIdFn: () => null }
+    );
+    assert.equal(res.success, false);
+    assert.equal(res.code, 'rate_limited');
+    assert.match(res.error, /rate-limited/);
+    assert.match(res.details ?? '', /Wait a few seconds/);
+  });
+
   test('falls back to legacy relayer when LAN probe reports unreachable and a topic exists', async () => {
     const urls: string[] = [];
     const notices: string[] = [];
