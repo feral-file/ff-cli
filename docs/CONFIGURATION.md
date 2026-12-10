@@ -372,6 +372,12 @@ You can also manage devices independently with:
 - `ff-cli device status [name]` – Show live FF1 status, sleep state/schedule, and active playback over LAN or relayer (same as `ff-cli status <name>` or `ff-cli status -d <name>`; `--json` for raw output).
 - `ff-cli device sleep [name]` / `ff-cli device wake [name]` – Put an FF1 into sleep mode or wake it now (`--json` for raw output).
 - `ff-cli device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`). Partial updates preserve the current enabled state.
+- `ff-cli device rotate [name]` – Rotate screen orientation by 90 degrees clockwise (or `--counterclockwise`).
+- `ff-cli device volume [name]` – Read or set system volume (`--set <0-100>`) and mute state (`--mute` / `--unmute`).
+- `ff-cli device panel [name]` – Read attached monitor DDC/CI status or adjust one monitor setting per command (`--brightness`, `--contrast`, `--volume`, `--mute on|off`, `--power on|standby|off`).
+- `ff-cli device settings [name]` – Read or update saved display preferences (`--framing artwork|fit|fill`, `--scaling fit|fill|stretch|auto`, `--tombstone timed|on|off`).
+- `ff-cli device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`).
+- `ff-cli device reboot [name]` – Request an FF1 reboot.
 - `ff-cli device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to clear the on-device name back to the serial fallback (owner only; host, API key, and default status are untouched; also accepts the host URL as the identifier).
 - `ff-cli device remove <name>` – Remove a device by name.
 - `ff-cli device default <name>` – Promote a device to the top of the list so it is used when `-d` is omitted.

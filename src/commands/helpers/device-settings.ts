@@ -232,7 +232,7 @@ export function extractSleepSchedule(data: Record<string, unknown>): SleepSchedu
   };
 }
 
-function throwOnFailure(
+export function throwOnFailure(
   result: DeviceCommandResult
 ): asserts result is Extract<DeviceCommandResult, { success: true }> {
   if (result.success === false) {
@@ -250,7 +250,7 @@ function formatStateBadge(state?: string): string {
   return state ? state : chalk.dim('Unknown');
 }
 
-function formatRouteTag(transport: 'lan' | 'relayer'): string {
+export function formatRouteTag(transport: 'lan' | 'relayer'): string {
   return transport === 'relayer' ? 'relayer' : 'LAN';
 }
 
@@ -258,7 +258,7 @@ function formatRouteTag(transport: 'lan' | 'relayer'): string {
  * withJsonSafeNotices routes transport notices to stderr when `--json` is
  * requested so relayer fallback notices never corrupt stdout JSON.
  */
-function withJsonSafeNotices(
+export function withJsonSafeNotices(
   deps: DeviceCommandDeps,
   jsonOutput: boolean | undefined
 ): DeviceCommandDeps {
