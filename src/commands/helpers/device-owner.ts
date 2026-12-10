@@ -513,8 +513,7 @@ export async function runDeviceWifiSetup(
     if ('error' in result) {
       // Raising the SoftAP severs the station link carrying the reply, so an
       // ambiguous post-send disconnect means setup mode may already be starting.
-      const ambiguous = result.ambiguous === true || /within 5 seconds/i.test(result.error);
-      if (ambiguous) {
+      if (result.ambiguous === true) {
         if (options.json) {
           console.log(
             JSON.stringify(

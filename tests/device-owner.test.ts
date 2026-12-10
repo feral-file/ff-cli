@@ -294,6 +294,51 @@ describe('device wifi-setup', () => {
       process.exitCode = prevExitCode;
     }
   });
+
+  test('preserves outcome unknown when legacy relayer disconnects while reading reply body', async () => {
+    const { deps } = enrolledFF1('owner', () => ({ ok: true, res: { contract: '2' } }));
+    let relayerCalls = 0;
+    const baseFetch = deps.fetchFn!;
+    const fetchFn: typeof fetch = async (input, init) => {
+      relayerCalls += 1;
+      if (relayerCalls === 1) {
+        return baseFetch(input, init);
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new Error('terminated');
+        },
+      } as unknown as Response;
+    };
+
+    const prevExitCode = process.exitCode;
+    try {
+      const jsonOut = await captureLog(() =>
+        runDeviceWifiSetup(
+          'Office',
+          { yes: true, json: true },
+          {
+            ...deps,
+            fetchFn,
+            lanProbeFn: async () => false,
+            getTopicIdFn: () => 'legacy-topic-1',
+            getRelayerConfigFn: () => ({ baseUrl: 'https://relayer.example.com' }),
+          }
+        )
+      );
+      const parsed = JSON.parse(jsonOut);
+      assert.equal(parsed.ok, false);
+      assert.equal(parsed.outcome, 'unknown');
+      assert.equal(parsed.transport, 'relayer');
+      assert.equal(process.exitCode, 1);
+      assert.equal(relayerCalls, 2);
+    } finally {
+      process.exitCode = prevExitCode;
+    }
+  });
 });
 
 describe('device content-policy', () => {

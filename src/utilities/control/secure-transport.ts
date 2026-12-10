@@ -984,6 +984,7 @@ async function sendViaRelayer(
       transport: 'relayer',
       ...(result.status !== undefined ? { relayerStatus: result.status } : {}),
       ...(result.relayerErrorId !== undefined ? { relayerErrorId: result.relayerErrorId } : {}),
+      ...(result.ambiguous ? { ambiguous: true } : {}),
     };
   }
   const answer = findEnvelopeAnswer(result.response);
