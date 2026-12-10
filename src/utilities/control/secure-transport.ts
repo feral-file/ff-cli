@@ -333,7 +333,12 @@ async function attemptLan(
     headers,
     body: JSON.stringify(envelopeCastBody(sealed.compact)),
   });
-  const bodyText = (await response.text()).trim();
+  let bodyText: string;
+  try {
+    bodyText = (await response.text()).trim();
+  } catch (error) {
+    return outcomeUnknown(request, error as Error);
+  }
   if (response.status === 429) {
     const delayMs = parseRetryAfterMs(response.headers.get('retry-after'));
     return {

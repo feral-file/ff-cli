@@ -339,6 +339,41 @@ describe('device wifi-setup', () => {
       process.exitCode = prevExitCode;
     }
   });
+
+  test('preserves outcome unknown when LAN disconnects while reading reply body', async () => {
+    const { deps } = enrolledFF1('owner', () => ({ ok: true, res: { contract: '2' } }));
+    let calls = 0;
+    const baseFetch = deps.fetchFn!;
+    const fetchFn: typeof fetch = async (input, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return baseFetch(input, init);
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new TypeError('terminated');
+        },
+      } as unknown as Response;
+    };
+
+    const prevExitCode = process.exitCode;
+    try {
+      const jsonOut = await captureLog(() =>
+        runDeviceWifiSetup('Office', { yes: true, json: true }, { ...deps, fetchFn })
+      );
+      const parsed = JSON.parse(jsonOut);
+      assert.equal(parsed.ok, false);
+      assert.equal(parsed.outcome, 'unknown');
+      assert.equal(process.exitCode, 1);
+      assert.equal(calls, 2);
+      assert.notEqual(loadController(DEVICE_ID, store), null);
+    } finally {
+      process.exitCode = prevExitCode;
+    }
+  });
 });
 
 describe('device content-policy', () => {
