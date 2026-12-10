@@ -1,6 +1,7 @@
 import { defaultDeadlineFetch } from './http';
 import * as logger from '../logger';
 import { pairCommand } from './control/control-errors';
+import { isConnectPhaseNetworkError, isTransientDeviceNetworkError } from './device-network';
 import type { Playlist } from '../types';
 
 export interface RelayerCastResult {
@@ -17,6 +18,8 @@ export interface RelayerCastResult {
   status?: number;
   /** ff-relayer's numeric `error.id` from a non-2xx JSON body, when present. */
   relayerErrorId?: number;
+  /** True when the cast may have reached the FF1 before the reply was lost. */
+  ambiguous?: boolean;
 }
 
 /** RELAYER_NO_DEVICE_SOCKET is ff-relayer's `/api/cast` error id for "no FF1 socket on this topic". */
@@ -67,7 +70,7 @@ function parseRelayerErrorId(bodyText: string): number | undefined {
 function deviceConnectionFailure(
   id: number | undefined,
   deviceLabel: string | undefined
-): { error: string; details: string } | undefined {
+): { error: string; details: string; ambiguous?: boolean } | undefined {
   const subject = deviceLabel ? `FF1 "${deviceLabel}"` : 'The FF1';
   if (id === RELAYER_NO_DEVICE_SOCKET) {
     const pair = deviceLabel ? pairCommand(deviceLabel) : 'ff-cli device pair <name>';
@@ -89,6 +92,7 @@ function deviceConnectionFailure(
         'The FF1 is connected to the relayer but did not reply in time (relayer error 1004), ' +
         'often on a weak Wi-Fi link or just after it went offline. ' +
         'It may still have run the command: check the FF1 before running it again.',
+      ambiguous: true,
     };
   }
   return undefined;
@@ -201,10 +205,15 @@ export async function sendCastViaRelayer(input: {
       body: JSON.stringify(input.body),
     });
   } catch (error) {
+    const isDeadline =
+      error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const ambiguous =
+      isDeadline || (isTransientDeviceNetworkError(error) && !isConnectPhaseNetworkError(error));
     return {
       success: false,
       error: 'Could not reach the FF1 relayer',
       details: (error as Error).message,
+      ...(ambiguous ? { ambiguous: true } : {}),
     };
   }
 
@@ -220,6 +229,7 @@ export async function sendCastViaRelayer(input: {
       success: false,
       error: `Connection to the FF1 relayer broke while reading the response: ${reason}`,
       details: reason,
+      ambiguous: true,
     };
   }
   // HTTP status is authoritative for gateway failures. A non-2xx body is only

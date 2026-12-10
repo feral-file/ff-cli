@@ -87,6 +87,7 @@ export type DeviceCommandResult =
       details?: string;
       code?: string;
       transport?: Transport;
+      ambiguous?: boolean;
     };
 
 /**
@@ -285,6 +286,7 @@ async function runOverSecurePath(
       details: result.details,
       code: result.code,
       transport: result.transport,
+      ...(result.ambiguous ? { ambiguous: true } : {}),
     };
   }
 

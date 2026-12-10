@@ -1016,6 +1016,13 @@ npm run dev -- device settings kitchen --framing artwork --tombstone timed
 npm run dev -- device duration kitchen --set auto
 npm run dev -- device reboot kitchen
 
+# Owner lifecycle & policy controls
+npm run dev -- device update kitchen --check
+npm run dev -- device content-policy kitchen --mature off
+npm run dev -- device series-playback kitchen --set auto
+npm run dev -- device analytics kitchen --disable
+npm run dev -- device beta kitchen --enable
+
 # Rename an FF1 on-device and sync local config (owner only)
 npm run dev -- device rename kitchen gallery
 npm run dev -- device rename gallery --clear

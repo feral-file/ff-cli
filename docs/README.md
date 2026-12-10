@@ -178,6 +178,14 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device settings [name]` – Read or update saved display settings (`--framing <artwork|fit|fill>`, `--scaling <fit|fill|stretch|auto>`, `--tombstone <timed|on|off>`, `--json`)
 - `device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`, `--json`)
 - `device reboot [name]` – Reboot an FF1 (`--json`)
+- `device shutdown <name>` – Power off an FF1 (owner only; requires confirmation or `-y, --yes`, `--json`)
+- `device update [name]` – Check FF OS version (`--check`) or request an FF OS update (owner only, `--json`)
+- `device factory-reset <name>` – Factory-reset an FF1 and delete local controller keys on confirmed OK (owner only; requires typed confirmation or `--confirm <name-or-id>`, `--json`)
+- `device wifi-setup <name>` – Put an FF1 into SoftAP Wi-Fi setup mode (owner only; drops current Wi-Fi; requires confirmation or `-y, --yes`, `--json`)
+- `device content-policy [name]` – Read or update durable content policy (`--mature <on|off>`, `--strict-personal <on|off>`, `--json`; writes require owner)
+- `device series-playback [name]` – Read or set device-level series playback override (`--set <auto|first|full|random>`, `--json`; writes require owner)
+- `device analytics [name]` – Read or toggle anonymous analytics (`--enable`, `--disable`, `--json`; writes require owner)
+- `device beta [name]` – Read or toggle beta features (`--enable`, `--disable`, `--json`; writes require owner)
 - `device unpair [name]` – Revoke ff-cli's own access on the FF1 (best effort), then delete its controller keys (always asks first; `-y, --yes` skips)
 - `device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to reset to the serial fallback (owner only; host, API key, and default status are untouched)
 - `device remove <name>` – Remove a configured FF1 device
@@ -582,6 +590,16 @@ ff-cli device panel office --brightness 70
 ff-cli device settings office --framing artwork --tombstone timed
 ff-cli device duration office --set 60
 ff-cli device reboot office
+
+# Owner lifecycle & policy controls
+ff-cli device update office --check
+ff-cli device content-policy office --mature off --strict-personal on
+ff-cli device series-playback office --set auto
+ff-cli device analytics office --disable
+ff-cli device beta office --enable
+ff-cli device shutdown office --yes
+ff-cli device wifi-setup office --yes
+ff-cli device factory-reset office --confirm office
 
 # Rename an FF1 on-device and sync local config (owner only)
 ff-cli device rename kitchen gallery

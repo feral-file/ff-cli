@@ -182,6 +182,11 @@ export type SecureOutcome =
        * transient.
        */
       timedOut?: boolean;
+      /**
+       * The request may have reached the FF1 before the connection or relay
+       * reply was lost (deadline, mid-flight reset, or lost relay result).
+       */
+      ambiguous?: boolean;
     };
 
 /** AttemptResult classifies one LAN attempt for the retry loop. */
@@ -328,7 +333,15 @@ async function attemptLan(
     headers,
     body: JSON.stringify(envelopeCastBody(sealed.compact)),
   });
-  const bodyText = (await response.text()).trim();
+  let bodyText: string;
+  try {
+    bodyText = (await response.text()).trim();
+  } catch (error) {
+    if (request.op === 'cmd') {
+      return outcomeUnknown(request, error as Error);
+    }
+    throw error;
+  }
   if (response.status === 429) {
     const delayMs = parseRetryAfterMs(response.headers.get('retry-after'));
     return {
@@ -581,6 +594,7 @@ function outcomeUnknown(request: SecureRequest, lanError: Error): SecureOutcome 
   logger.debug(`Ambiguous LAN failure: ${lanError.message}`);
   return {
     kind: 'failed',
+    ambiguous: true,
     error: `Outcome unknown: the connection to "${label}" broke after the request was sent (${lanError.message})`,
     details:
       'The FF1 may already have run it, so ff-cli did not send it again. Check the FF1, then run the command again if it did not take effect.',
@@ -928,6 +942,7 @@ function v2Failure(request: SecureRequest, error: Error): SecureOutcome {
   const label = request.device.name || request.device.id;
   return {
     kind: 'failed',
+    ambiguous: true,
     error: `Outcome unknown: the relay result from "${label}" was lost (${error.message})`,
     details:
       'The FF1 may already have run it, so ff-cli did not send it again. Check the FF1, then run the command again if it did not take effect.',
@@ -977,6 +992,7 @@ async function sendViaRelayer(
       transport: 'relayer',
       ...(result.status !== undefined ? { relayerStatus: result.status } : {}),
       ...(result.relayerErrorId !== undefined ? { relayerErrorId: result.relayerErrorId } : {}),
+      ...(result.ambiguous ? { ambiguous: true } : {}),
     };
   }
   const answer = findEnvelopeAnswer(result.response);
@@ -1011,6 +1027,8 @@ export interface SecureCommandResult {
    * keeps only its `message` when it has one, which drops the `error` code.
    */
   handlerBody?: Record<string, unknown>;
+  /** True when the request may have reached the FF1 before the reply was lost. */
+  ambiguous?: boolean;
 }
 
 /**
@@ -1029,6 +1047,7 @@ export function outcomeToResult(outcome: SecureOutcome, device: FF1Device): Secu
       details: outcome.details,
       transport: outcome.transport,
       code: outcome.code,
+      ...(outcome.ambiguous || outcome.timedOut ? { ambiguous: true } : {}),
     };
   }
   const code = outcome.kind === 'public' ? outcome.code : outcome.reply.code;
