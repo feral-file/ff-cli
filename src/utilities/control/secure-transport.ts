@@ -337,7 +337,10 @@ async function attemptLan(
   try {
     bodyText = (await response.text()).trim();
   } catch (error) {
-    return outcomeUnknown(request, error as Error);
+    if (request.op === 'cmd') {
+      return outcomeUnknown(request, error as Error);
+    }
+    throw error;
   }
   if (response.status === 429) {
     const delayMs = parseRetryAfterMs(response.headers.get('retry-after'));
