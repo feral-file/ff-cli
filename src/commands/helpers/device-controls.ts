@@ -66,6 +66,12 @@ export interface RebootOptions {
   json?: boolean;
 }
 
+export interface AutoUpdateOptions {
+  on?: boolean;
+  off?: boolean;
+  json?: boolean;
+}
+
 /**
  * parsePercent validates an integer percentage `0..100` (rejecting decimals,
  * trailing units, or out-of-range values).
@@ -872,6 +878,119 @@ export async function runDeviceReboot(
   console.log(
     chalk.green(
       `\n✓ Reboot requested on ${result.deviceName}` +
+        chalk.dim(` (via ${formatRouteTag(result.transport)})`)
+    )
+  );
+  console.log();
+}
+
+/**
+ * runDeviceAutoUpdate reads (`getAutoUpdate`) or updates (`setAutoUpdate`,
+ * owner only) whether the FF1 installs scheduled OS updates automatically.
+ *
+ * Manual updates triggered by the owner still work when automatic updates are
+ * turned off. The firmware persists this setting under `/home/feralfile/.state`
+ * so full-image OTAs keep the owner's choice and factory reset restores the
+ * default (`true`).
+ *
+ * @param name - Configured device name (default device when omitted)
+ * @param options - Command flags (`--on`, `--off`, `--json`)
+ * @param deps - Injectable transport/test dependencies
+ */
+export async function runDeviceAutoUpdate(
+  name: string | undefined,
+  options: AutoUpdateOptions = {},
+  deps: DeviceCommandDeps = {}
+): Promise<void> {
+  if (options.on && options.off) {
+    throw new CommandFailure('Pass either --on or --off, not both.');
+  }
+
+  const desired = options.on ? true : options.off ? false : undefined;
+  const safeDeps = withJsonSafeNotices(deps, options.json);
+
+  if (desired === undefined) {
+    const result = await runDeviceCommand(
+      {
+        deviceName: name,
+        command: 'getAutoUpdate',
+        request: {},
+        relayerFallback: true,
+        retry: true,
+      },
+      safeDeps
+    );
+    throwOnFailure(result);
+
+    const autoUpdate = typeof result.data.autoUpdate === 'boolean' ? result.data.autoUpdate : null;
+    if (autoUpdate === null) {
+      throw new CommandFailure(
+        `Device "${result.deviceName}" did not report automatic update state`,
+        'Update the FF1 firmware to a release that supports the automatic updates setting.'
+      );
+    }
+
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            device: result.deviceName,
+            deviceId: result.device.id ?? null,
+            transport: result.transport,
+            autoUpdate,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    console.log(
+      chalk.blue(
+        `\nAutomatic Updates — ${result.deviceName}` +
+          chalk.dim(` (via ${formatRouteTag(result.transport)})`)
+      )
+    );
+    console.log(`  Automatic updates:  ${autoUpdate ? chalk.green('On') : chalk.yellow('Off')}`);
+    console.log();
+    return;
+  }
+
+  const result = await runDeviceCommand(
+    {
+      deviceName: name,
+      command: 'setAutoUpdate',
+      request: { autoUpdate: desired },
+      relayerFallback: true,
+    },
+    safeDeps
+  );
+  throwOnFailure(result);
+
+  const confirmed = typeof result.data.autoUpdate === 'boolean' ? result.data.autoUpdate : desired;
+
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          device: result.deviceName,
+          deviceId: result.device.id ?? null,
+          transport: result.transport,
+          autoUpdate: confirmed,
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  const stateLabel = confirmed ? 'on' : 'off';
+  console.log(
+    chalk.green(
+      `\n✓ Automatic updates turned ${stateLabel} on ${result.deviceName}` +
         chalk.dim(` (via ${formatRouteTag(result.transport)})`)
     )
   );
