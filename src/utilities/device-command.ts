@@ -448,7 +448,21 @@ async function runOverPlaintextPath(
     };
   }
 
-  const bodyText = (await response.text()).trim();
+  let bodyText: string;
+  try {
+    bodyText = (await response.text()).trim();
+  } catch (error) {
+    // Never fall back or resend after the HTTP headers arrived: the FF1 may
+    // already have executed a mutating command before the body stream dropped.
+    return {
+      success: false,
+      device,
+      deviceName: label,
+      error: `Connection to "${label}" broke while reading the response for "${command}"`,
+      details: (error as Error).message,
+      transport: 'lan',
+    };
+  }
   if (!response.ok) {
     if (response.status === 429) {
       return {

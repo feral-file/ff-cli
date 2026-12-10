@@ -627,11 +627,13 @@ function summarizePlayback(playerStatus: Record<string, unknown> | null): {
       : typeof playlistSummary?.title === 'string' && playlistSummary.title.trim()
         ? playlistSummary.title.trim()
         : undefined;
-  const items = Array.isArray(playlist?.items)
+  const playbackItems = Array.isArray(playerStatus.items)
+    ? (playerStatus.items as Array<Record<string, unknown>>)
+    : undefined;
+  const playlistItems = Array.isArray(playlist?.items)
     ? (playlist.items as Array<Record<string, unknown>>)
-    : Array.isArray(playerStatus.items)
-      ? (playerStatus.items as Array<Record<string, unknown>>)
-      : undefined;
+    : undefined;
+  const items = playbackItems ?? playlistItems;
   const itemCount =
     typeof playlistSummary?.itemCount === 'number'
       ? playlistSummary.itemCount
@@ -639,15 +641,37 @@ function summarizePlayback(playerStatus: Record<string, unknown> | null): {
         ? playerStatus.itemCount
         : items?.length;
 
+  // FF1 defines `index` against playback order (`playerStatus.items`), which
+  // differs from `playlist.items` when shuffled. Prefer `currentItem`, then
+  // `playerStatus.items[index]`, and only fall back to `playlist.items[index]`.
   let currentWorkTitle: string | undefined;
-  if (items && index !== undefined && index >= 0 && index < items.length) {
-    const item = items[index];
+  if (playerStatus.currentItem && typeof playerStatus.currentItem === 'object') {
+    const item = playerStatus.currentItem as Record<string, unknown>;
+    if (typeof item.title === 'string' && item.title.trim()) {
+      currentWorkTitle = item.title.trim();
+    }
+  }
+  if (
+    !currentWorkTitle &&
+    playbackItems &&
+    index !== undefined &&
+    index >= 0 &&
+    index < playbackItems.length
+  ) {
+    const item = playbackItems[index];
     if (typeof item?.title === 'string' && item.title.trim()) {
       currentWorkTitle = item.title.trim();
     }
-  } else if (playerStatus.currentItem && typeof playerStatus.currentItem === 'object') {
-    const item = playerStatus.currentItem as Record<string, unknown>;
-    if (typeof item.title === 'string' && item.title.trim()) {
+  }
+  if (
+    !currentWorkTitle &&
+    playlistItems &&
+    index !== undefined &&
+    index >= 0 &&
+    index < playlistItems.length
+  ) {
+    const item = playlistItems[index];
+    if (typeof item?.title === 'string' && item.title.trim()) {
       currentWorkTitle = item.title.trim();
     }
   }

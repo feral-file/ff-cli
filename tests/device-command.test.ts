@@ -271,6 +271,35 @@ describe('runDeviceCommand — plaintext / legacy path', () => {
     assert.match(res.details ?? '', /Wait a few seconds/);
   });
 
+  test('returns a structured failure without falling back when reading the LAN response body throws', async () => {
+    let calls = 0;
+    const fetchFn: typeof fetch = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => {
+          throw new Error('terminated');
+        },
+      } as unknown as Response;
+    };
+
+    const res = await runDeviceCommand(
+      { deviceName: 'Office', command: 'checkStatus' },
+      {
+        fetchFn,
+        controllerStore: store,
+        getTopicIdFn: () => 'topic-123',
+        getRelayerConfigFn: () => ({ baseUrl: 'https://relay.example.com' }),
+      }
+    );
+    assert.equal(res.success, false);
+    assert.equal(calls, 1, 'must not fall back or resend after an ambiguous body disconnect');
+    assert.match(res.error, /broke while reading the response/);
+    assert.match(res.details ?? '', /terminated/);
+  });
+
   test('falls back to legacy relayer when LAN probe reports unreachable and a topic exists', async () => {
     const urls: string[] = [];
     const notices: string[] = [];
