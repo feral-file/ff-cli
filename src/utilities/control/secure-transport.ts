@@ -1011,6 +1011,8 @@ export interface SecureCommandResult {
    * keeps only its `message` when it has one, which drops the `error` code.
    */
   handlerBody?: Record<string, unknown>;
+  /** True when the LAN request hit its deadline and its outcome is unknown. */
+  timedOut?: boolean;
 }
 
 /**
@@ -1029,6 +1031,7 @@ export function outcomeToResult(outcome: SecureOutcome, device: FF1Device): Secu
       details: outcome.details,
       transport: outcome.transport,
       code: outcome.code,
+      ...(outcome.timedOut ? { timedOut: true } : {}),
     };
   }
   const code = outcome.kind === 'public' ? outcome.code : outcome.reply.code;

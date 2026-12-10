@@ -378,6 +378,13 @@ You can also manage devices independently with:
 - `ff-cli device settings [name]` – Read or update saved display preferences (`--framing artwork|fit|fill`, `--scaling fit|fill|stretch|auto`, `--tombstone timed|on|off`).
 - `ff-cli device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`).
 - `ff-cli device reboot [name]` – Request an FF1 reboot.
+- `ff-cli device shutdown <name>` – Power off an FF1 (owner only; requires confirmation or `--yes`).
+- `ff-cli device update [name]` – Check FF OS version (`--check`) or request an asynchronous FF OS update (owner only).
+- `ff-cli device factory-reset <name>` – Factory-reset an FF1 and delete local controller keys only on confirmed OK (owner only; requires typed confirmation or `--confirm <name-or-id>`).
+- `ff-cli device wifi-setup <name>` – Start SoftAP Wi-Fi setup mode on an FF1 with contract `"2"` (owner only; requires confirmation or `--yes`).
+- `ff-cli device content-policy [name]` – Read or update `--mature <on|off>` and `--strict-personal <on|off>` (writes require owner).
+- `ff-cli device series-playback [name]` – Read or set `--set <auto|first|full|random>` (writes require owner; `auto` clears the override).
+- `ff-cli device analytics [name]` / `ff-cli device beta [name]` – Read or toggle `--enable` / `--disable` (writes require owner).
 - `ff-cli device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to clear the on-device name back to the serial fallback (owner only; host, API key, and default status are untouched; also accepts the host URL as the identifier).
 - `ff-cli device remove <name>` – Remove a device by name.
 - `ff-cli device default <name>` – Promote a device to the top of the list so it is used when `-d` is omitted.

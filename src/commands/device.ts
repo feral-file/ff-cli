@@ -43,6 +43,23 @@ import {
   runDeviceSettings,
   runDeviceVolume,
 } from './helpers/device-controls';
+import {
+  type ContentPolicyOptions,
+  type FactoryResetOptions,
+  type SeriesPlaybackOptions,
+  type ShutdownOptions,
+  type ToggleFeatureOptions,
+  type UpdateOptions,
+  type WifiSetupOptions,
+  runDeviceAnalytics,
+  runDeviceBeta,
+  runDeviceContentPolicy,
+  runDeviceFactoryReset,
+  runDeviceSeriesPlayback,
+  runDeviceShutdown,
+  runDeviceUpdate,
+  runDeviceWifiSetup,
+} from './helpers/device-owner';
 import { persistDeviceRemoval } from './helpers/device-removal';
 import { fetchWithTimeout } from '../utilities/http';
 import { readDeviceStatus } from '../utilities/support-report';
@@ -210,6 +227,89 @@ deviceCommand
   .option('--json', 'Print raw JSON response')
   .action(async (name: string | undefined, options: RebootOptions) => {
     await runControlAction('Error:', () => runDeviceReboot(name, options));
+  });
+
+deviceCommand
+  .command('shutdown')
+  .description('Power off a configured FF1 (owner only; requires confirmation or --yes)')
+  .argument('<name>', 'Configured device name')
+  .option('-y, --yes', 'Skip the confirmation prompt')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string, options: ShutdownOptions) => {
+    await runControlAction('Error:', () => runDeviceShutdown(name, options));
+  });
+
+deviceCommand
+  .command('update')
+  .description('Check FF OS version (--check) or request an FF OS update (owner only)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--check', 'Check installed vs latest FF OS version without starting an update')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: UpdateOptions) => {
+    await runControlAction('Error:', () => runDeviceUpdate(name, options));
+  });
+
+deviceCommand
+  .command('factory-reset')
+  .description('Factory-reset an FF1 and clear local controller keys on confirmation (owner only)')
+  .argument('<name>', 'Configured device name')
+  .option('--confirm <name-or-id>', 'Non-interactive confirmation matching the device name or ID')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string, options: FactoryResetOptions) => {
+    await runControlAction('Error:', () => runDeviceFactoryReset(name, options));
+  });
+
+deviceCommand
+  .command('wifi-setup')
+  .description('Put an FF1 into SoftAP Wi-Fi setup mode (owner only; drops current Wi-Fi)')
+  .argument('<name>', 'Configured device name')
+  .option('-y, --yes', 'Skip the confirmation prompt')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string, options: WifiSetupOptions) => {
+    await runControlAction('Error:', () => runDeviceWifiSetup(name, options));
+  });
+
+deviceCommand
+  .command('content-policy')
+  .description('Read or update the durable content policy on an FF1 (writes require owner)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--mature <on|off>', 'Allow or hide mature content (on or off)')
+  .option('--strict-personal <on|off>', 'Apply strict filtering to personal works (on or off)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: ContentPolicyOptions) => {
+    await runControlAction('Error:', () => runDeviceContentPolicy(name, options));
+  });
+
+deviceCommand
+  .command('series-playback')
+  .description('Read or set the device-level series playback override (writes require owner)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--set <mode>', 'Set override mode (auto, first, full, or random)')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: SeriesPlaybackOptions) => {
+    await runControlAction('Error:', () => runDeviceSeriesPlayback(name, options));
+  });
+
+deviceCommand
+  .command('analytics')
+  .description('Read or toggle anonymous analytics on an FF1 (writes require owner)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--enable', 'Enable anonymous analytics')
+  .option('--disable', 'Disable anonymous analytics')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: ToggleFeatureOptions) => {
+    await runControlAction('Error:', () => runDeviceAnalytics(name, options));
+  });
+
+deviceCommand
+  .command('beta')
+  .description('Read or toggle beta features on an FF1 (writes require owner)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--enable', 'Enable beta features')
+  .option('--disable', 'Disable beta features')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: ToggleFeatureOptions) => {
+    await runControlAction('Error:', () => runDeviceBeta(name, options));
   });
 
 deviceCommand
