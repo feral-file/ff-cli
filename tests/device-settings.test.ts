@@ -586,6 +586,42 @@ describe('device rename (synced)', () => {
     assert.equal(fs.readFileSync(configPath, 'utf8'), before);
   });
 
+  test('clears on-device name via --clear and resets local handle to lowercase device ID', async () => {
+    const configPath = path.join(home, 'config.json');
+    const { commands, deps } = enrolledFF1('owner', () => ({
+      ok: true,
+      res: { ok: true, deviceName: '' },
+    }));
+
+    const out = await captureLog(() =>
+      runDeviceRename('Office', undefined, { clear: true, configPath }, deps)
+    );
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].cmd, 'setDeviceName');
+    assert.deepEqual(commands[0].req, { name: '' });
+    assert.match(out, /Cleared device name on Office/);
+
+    const written = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    assert.equal(written.ff1Devices.devices[0].name, DEVICE_ID.toLowerCase());
+  });
+
+  test('rejects passing both <new-name> and --clear, or neither', async () => {
+    const configPath = path.join(home, 'config.json');
+    const { commands, deps } = enrolledFF1('owner', () => ({
+      ok: true,
+      res: { ok: true },
+    }));
+    await assert.rejects(
+      () => runDeviceRename('Office', 'Gallery', { clear: true, configPath }, deps),
+      CommandFailure
+    );
+    await assert.rejects(
+      () => runDeviceRename('Office', undefined, { configPath }, deps),
+      CommandFailure
+    );
+    assert.equal(commands.length, 0);
+  });
+
   test('fails locally on name conflict without contacting the FF1', async () => {
     const configPath = path.join(home, 'config.json');
     const before = fs.readFileSync(configPath, 'utf8');

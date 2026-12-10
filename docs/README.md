@@ -173,7 +173,7 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device wake [name]` – Wake an FF1 from sleep mode now (`--json` for raw output)
 - `device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`)
 - `device unpair [name]` – Revoke ff-cli's own access on the FF1 (best effort), then delete its controller keys (always asks first; `-y, --yes` skips)
-- `device rename <name> <new-name>` – Rename an FF1 on the device and sync local config (owner only; host, API key, and default status are untouched)
+- `device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to reset to the serial fallback (owner only; host, API key, and default status are untouched)
 - `device remove <name>` – Remove a configured FF1 device
 - `device default <name>` – Set the default FF1 device (used when `-d` is omitted)
 - `config <init|show|validate>` – Manage configuration

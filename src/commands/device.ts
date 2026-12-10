@@ -473,11 +473,14 @@ deviceCommand
 
 deviceCommand
   .command('rename')
-  .description('Rename an FF1 on the device and sync local config (owner only)')
+  .description(
+    'Rename an FF1 on the device and sync local config, or --clear to reset to serial (owner only)'
+  )
   .argument('<name>', 'Current device name or host')
-  .argument('<new-name>', 'New device name')
+  .argument('[new-name]', 'New device name (omit when using --clear)')
+  .option('--clear', 'Clear the on-device name and fall back to the device serial')
   .option('--json', 'Print raw JSON response')
-  .action(async (name: string, newName: string, options: DeviceRenameOptions) => {
+  .action(async (name: string, newName: string | undefined, options: DeviceRenameOptions) => {
     await runControlAction('Error:', () => runDeviceRename(name, newName, options));
   });
 

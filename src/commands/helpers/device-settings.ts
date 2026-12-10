@@ -105,6 +105,7 @@ export interface DeviceStatusOptions {
 }
 
 export interface DeviceRenameOptions {
+  clear?: boolean;
   json?: boolean;
   /** Config path override (tests). */
   configPath?: string;
@@ -840,24 +841,34 @@ export async function runDeviceStatus(
 }
 
 /**
- * runDeviceRename syncs a rename to the FF1 via `setDeviceName` (owner tier)
- * and persists the device's canonical returned name into `config.json`.
+ * runDeviceRename syncs a rename (or `--clear`) to the FF1 via `setDeviceName`
+ * (owner tier) and updates `config.json`.
  *
  * Local validation (missing device, empty name, conflict with another
  * configured device) runs before any network call so invalid inputs fail fast
  * without mutating the FF1 or `config.json`.
  *
  * @param name - Current configured device name or host
- * @param newName - New device name
- * @param options - Optional flags and test config path
+ * @param newName - New device name (omitted when `options.clear` is true)
+ * @param options - Optional flags (`--clear`, `--json`) and test config path
  * @param deps - Transport overrides (tests)
  */
 export async function runDeviceRename(
   name: string,
-  newName: string,
+  newName: string | undefined,
   options: DeviceRenameOptions = {},
   deps: DeviceCommandDeps = {}
 ): Promise<void> {
+  if (options.clear && newName !== undefined) {
+    throw new CommandFailure('Pass either <new-name> or --clear, not both.');
+  }
+  if (!options.clear && newName === undefined) {
+    throw new CommandFailure(
+      'Provide a <new-name> or pass --clear.',
+      'Example: ff-cli device rename Office "Living Room"  or  ff-cli device rename Office --clear'
+    );
+  }
+
   const configPath = options.configPath ?? (await resolveExistingConfigPath());
   if (!configPath) {
     throw new CommandFailure('config.json not found', 'Run: ff-cli setup');
@@ -870,7 +881,93 @@ export async function runDeviceRename(
     throw new CommandFailure('No devices configured', 'Run: ff-cli device add');
   }
 
-  const sanitizedName = sanitizeDeviceName(newName);
+  const index = findConfiguredDeviceIndex(existingDevices, name);
+  if (index === -1) {
+    const names = existingDevices.map((d) => d.name || d.host).join(', ');
+    throw new CommandFailure(
+      `Device "${name}" not found`,
+      names ? `Available devices: ${names}` : undefined
+    );
+  }
+  const target = existingDevices[index];
+
+  if (options.clear) {
+    const fallbackName = target.id?.trim() ? target.id.trim().toLowerCase() : undefined;
+    let plannedClear:
+      | { devices: typeof existingDevices; unchanged: boolean; previousName?: string }
+      | undefined;
+
+    if (fallbackName) {
+      try {
+        plannedClear = renameDevice(existingDevices, name, fallbackName);
+      } catch (error) {
+        const names = existingDevices.map((d) => d.name || d.host).join(', ');
+        throw new CommandFailure(
+          (error as Error).message,
+          names ? `Available devices: ${names}` : undefined
+        );
+      }
+    } else {
+      const updated = [...existingDevices];
+      const nextEntry = { ...target };
+      delete nextEntry.name;
+      updated[index] = nextEntry;
+      plannedClear = {
+        devices: updated,
+        unchanged: target.name === undefined,
+        previousName: target.name,
+      };
+    }
+
+    const remote = await runDeviceCommand(
+      {
+        device: target,
+        command: 'setDeviceName',
+        request: { name: '' },
+        relayerFallback: true,
+        requireOwner: true,
+      },
+      withJsonSafeNotices(deps, options.json)
+    );
+    throwOnFailure(remote);
+
+    if (!plannedClear.unchanged) {
+      config.ff1Devices = { devices: plannedClear.devices };
+      await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf-8');
+    }
+
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            cleared: true,
+            previousName: plannedClear.previousName ?? null,
+            deviceName: '',
+            localName: fallbackName ?? null,
+            deviceId: target.id ?? null,
+            transport: remote.transport,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    const from = plannedClear.previousName || target.host;
+    const handleNote = fallbackName ? ` (local handle: ${fallbackName})` : '';
+    console.log(
+      chalk.green(
+        `\n✓ Cleared device name on ${from}${handleNote}` +
+          chalk.dim(` (via ${formatRouteTag(remote.transport)})`)
+      )
+    );
+    console.log();
+    return;
+  }
+
+  const sanitizedName = sanitizeDeviceName(newName!);
   if (!sanitizedName) {
     throw new CommandFailure(
       'New device name must not be empty',
@@ -890,9 +987,6 @@ export async function runDeviceRename(
       names ? `Available devices: ${names}` : undefined
     );
   }
-
-  const index = findConfiguredDeviceIndex(existingDevices, name);
-  const target = existingDevices[index];
 
   const remote = await runDeviceCommand(
     {
