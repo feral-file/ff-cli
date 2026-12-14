@@ -197,6 +197,7 @@ const CHAIN_NAME_TO_DP1_CHAIN: Record<string, string> = {
   optimism: 'evm',
   base: 'evm',
   zora: 'evm',
+  shape: 'evm',
   tezos: 'tezos',
   bitmark: 'bitmark',
 };

@@ -162,22 +162,31 @@ export interface EnrichOptions {
    * than guessed at; see networkOf.
    */
   chainId?: string;
+  /**
+   * The CAIP-2 networks the token source looks up (TokenSource.lookupNetworks).
+   * An item on any other network is skipped as `unsupported-network`. Ethereum
+   * and Tezos mainnet when omitted.
+   */
+  networks?: ReadonlySet<string>;
   onProgress?: (done: number, total: number) => void;
 }
 
 /**
- * QUERYABLE_NETWORKS maps the networks the token sources can look up to the
- * client chain name they are queried under.
- *
- * Both sources reach Ethereum and Tezos mainnet only: buildTokenCID in
- * nft-indexer.js throws for any other chain, and Raster's CAIP_TO_CHAIN skips
- * everything else. An item on another network is reported, not looked up on
- * one of these.
+ * MAINNET_CHAIN_NAMES are the client chain names Ethereum and Tezos mainnet
+ * are queried under, the names every token source reads. Any other network
+ * is queried under its CAIP-2 id, which only a source that lists it in
+ * lookupNetworks is ever handed (see classifyItem).
  */
-const QUERYABLE_NETWORKS: Record<string, string> = {
+const MAINNET_CHAIN_NAMES: Record<string, string> = {
   [ETHEREUM_MAINNET]: 'ethereum',
   [TEZOS_MAINNET]: 'tezos',
 };
+
+/**
+ * DEFAULT_NETWORKS are looked up when the caller names none: Ethereum and
+ * Tezos mainnet, which every token source covers.
+ */
+const DEFAULT_NETWORKS: ReadonlySet<string> = new Set(Object.keys(MAINNET_CHAIN_NAMES));
 
 /**
  * One CLI invocation stamps one manifest timestamp, matching ref-manifest.ts:
@@ -209,8 +218,9 @@ function familyOf(chain: string): string {
  *
  * The same function reads a lookup's response, where one more case applies:
  * an `evm` response with no chainId can only be answering an Ethereum
- * mainnet request, because Ethereum mainnet is the only EVM network a request
- * is ever sent for (see QUERYABLE_NETWORKS). `responseEvm` carries that.
+ * mainnet request, because an item on any other network carries its chainId
+ * (token-item.ts writes it whenever the network is not Ethereum or Tezos
+ * mainnet). `responseEvm` carries that.
  *
  * @param contract - The provenance contract block
  * @param responseEvm - The network an `evm` response without chainId answers
@@ -313,14 +323,14 @@ function describeItem(item: Dp1Item, index: number): string {
  * queryable; see classifyItem.
  *
  * @param contract - The item's provenance contract, with address and token id
- * @param network - The contract's network, a key of QUERYABLE_NETWORKS
+ * @param network - The contract's network, one the token source looks up
  */
 function coordinateFor(
   contract: NonNullable<Dp1Provenance['contract']>,
   network: string
 ): TokenCoordinate {
   const coordinate: TokenCoordinate = {
-    chain: QUERYABLE_NETWORKS[network],
+    chain: MAINNET_CHAIN_NAMES[network] ?? network,
     contractAddress: String(contract.address),
     tokenId: String(contract.tokenId).trim(),
   };
@@ -526,7 +536,8 @@ function stampChainId(items: Dp1Item[], chainId: string | undefined): number {
  */
 function classifyItem(
   item: Dp1Item,
-  force: boolean
+  force: boolean,
+  networks: ReadonlySet<string>
 ): { reason: SkipReason } | { key: string; coordinate: TokenCoordinate } {
   // An item with a `ref` is already labelled, by a manifest this command
   // cannot see. Ref outranks inlineManifest in the resolution order, so
@@ -568,7 +579,7 @@ function classifyItem(
       reason: familyOf(contract.chain) === 'evm' ? 'ambiguous-chain' : 'unsupported-network',
     };
   }
-  if (!QUERYABLE_NETWORKS[network]) {
+  if (!networks.has(network)) {
     return { reason: 'unsupported-network' };
   }
   const key = coordinateKeyOf(item.provenance);
@@ -611,7 +622,11 @@ export async function enrichPlaylistManifests(
   const coordinates = new Map<string, TokenCoordinate>();
 
   items.forEach((item, index) => {
-    const outcome = classifyItem(item, options.force === true);
+    const outcome = classifyItem(
+      item,
+      options.force === true,
+      options.networks ?? DEFAULT_NETWORKS
+    );
     if ('reason' in outcome) {
       skipped.push({ index, title: describeItem(item, index), reason: outcome.reason });
       return;

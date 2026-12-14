@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
   type RasterToken,
   createRasterTokenSource,
+  itemsFromRasterTokens,
   rasterTimingMime,
   rasterTokenName,
   rasterTokenStandard,
@@ -92,7 +93,36 @@ function mvp(): RasterToken {
 interface ServiceCall {
   path: string;
   query: URLSearchParams;
-  body: { refs?: Array<{ chain: string; contract: string; tokenId: string }> } | null;
+  body: {
+    refs?: Array<{ chain?: string; chainId?: string; contract: string; tokenId: string }>;
+  } | null;
+}
+
+/** SERVICE_CHAINS is `GET /raster/chains` as the deployed service answers it. */
+const SERVICE_CHAINS = [
+  'eip155:1',
+  'tezos:NetXdQprcVkpaWU',
+  'eip155:8453',
+  'eip155:42161',
+  'eip155:10',
+  'eip155:7777777',
+  'eip155:360',
+];
+
+/**
+ * withChains answers `GET /raster/chains` with SERVICE_CHAINS and every other
+ * route from the handler, recording only the other routes' calls.
+ */
+function withChains(handler: (call: ServiceCall) => unknown): (call: ServiceCall) => unknown {
+  return (call) => (call.path === '/raster/chains' ? { chainIds: SERVICE_CHAINS } : handler(call));
+}
+
+/** BASE_CONTRACT is a Base ERC-721 contract (Raster lowercases EVM addresses). */
+const BASE_CONTRACT = '0x84c2e48bb829e17b0c0b8277db8ec223ab276b4c';
+
+/** baseToken is a token on Base as Raster returns it. */
+function baseToken(tokenId = '309'): RasterToken {
+  return { ...mvp(), chainId: 'eip155:8453', contractAddress: BASE_CONTRACT, tokenId };
 }
 
 /**
@@ -178,10 +208,30 @@ describe('Raster field mapping', () => {
     assert.equal(mapped.token?.metadata?.artistName, 'Jonas Lund');
   });
 
-  test('a token on an unsupported chain is a failure, not a guess', () => {
-    const mapped = rasterTokenToStandardToken({ ...mvp(), chainId: 'eip155:8453' }, gateways);
-    assert.equal(mapped.success, false);
-    assert.match(mapped.error ?? '', /Unsupported chain eip155:8453/);
+  test('a token on a network ff-cli cannot build is a failure, not a guess', () => {
+    for (const chainId of ['tezos:NetXnHfVqm9iesp', 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp']) {
+      const mapped = rasterTokenToStandardToken({ ...mvp(), chainId }, gateways);
+      assert.equal(mapped.success, false);
+      assert.match(mapped.error ?? '', new RegExp(`Unsupported chain ${chainId}`));
+    }
+  });
+
+  test('a token on another EVM network keeps its network', () => {
+    const mapped = rasterTokenToStandardToken(baseToken(), gateways);
+    assert.ok(mapped.success);
+    assert.equal(mapped.token?.chain, 'ethereum');
+    assert.equal(mapped.token?.caip2Chain, 'eip155:8453');
+  });
+
+  test('a Base item states its chainId and does not share an id with mainnet', () => {
+    const [onBase] = itemsFromRasterTokens([{ token: baseToken() }], gateways);
+    const [onMainnet] = itemsFromRasterTokens(
+      [{ token: { ...baseToken(), chainId: 'eip155:1' } }],
+      gateways
+    );
+    assert.ok(isResolved(onBase) && isResolved(onMainnet));
+    assert.equal(onBase.item.provenance?.contract?.chainId, 'eip155:8453');
+    assert.notEqual(onBase.item.id, onMainnet.item.id);
   });
 });
 
@@ -224,7 +274,9 @@ describe('createRasterTokenSource', () => {
     const calls: ServiceCall[] = [];
     const mock = mockService((call) => {
       calls.push(call);
-      return { tokens: [fidenza(), null] };
+      return call.path === '/raster/chains'
+        ? { chainIds: SERVICE_CHAINS }
+        : { tokens: [fidenza(), null] };
     });
     const results = await withMockedFetch(mock, () =>
       source.resolveTokens(
@@ -254,14 +306,15 @@ describe('createRasterTokenSource', () => {
     assert.ok(isFailed(results[1]));
     assert.match(results[1].error, /Raster has no record of this token/);
     assert.ok(isFailed(results[2]));
-    assert.match(results[2].error, /Unsupported chain "polygon"/);
+    // Polygon is not in the service's list, so it is refused by name.
+    assert.match(results[2].error, /Unsupported chain "polygon" \(the source resolver looks up /);
     assert.deepEqual(progress, [[3, 3]]);
-    // The unsupported chain never reaches the service; the rest go in one POST.
+    // The unsupported chain never reaches /raster/tokens; the rest go in one POST.
     assert.deepEqual(
       calls.map((call) => call.path),
-      ['/raster/tokens']
+      ['/raster/chains', '/raster/tokens']
     );
-    assert.deepEqual(calls[0].body?.refs, [
+    assert.deepEqual(calls[1].body?.refs, [
       {
         chain: 'ethereum',
         contract: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
@@ -269,6 +322,89 @@ describe('createRasterTokenSource', () => {
       },
       { chain: 'ethereum', contract: '0x0000000000000000000000000000000000000001', tokenId: '1' },
     ]);
+  });
+
+  test('a coordinate on a listed network is sent by chainId and keeps its network', async () => {
+    const source = createRasterTokenSource(gateways);
+    const calls: ServiceCall[] = [];
+    const mock = mockService(
+      withChains((call) => {
+        calls.push(call);
+        return { tokens: [baseToken(), baseToken('7')] };
+      })
+    );
+    const results = await withMockedFetch(mock, () =>
+      source.resolveTokens([
+        { chain: 'base', contractAddress: BASE_CONTRACT, tokenId: '309' },
+        // A CAIP-2 chain id is a chain too, the way enrich hands one over.
+        { chain: 'eip155:8453', contractAddress: BASE_CONTRACT, tokenId: '7' },
+      ])
+    );
+    assert.deepEqual(calls[0].body?.refs, [
+      { chainId: 'eip155:8453', contract: BASE_CONTRACT, tokenId: '309' },
+      { chainId: 'eip155:8453', contract: BASE_CONTRACT, tokenId: '7' },
+    ]);
+    assert.ok(results.every(isResolved));
+    assert.equal(
+      results[0].success && results[0].item.provenance?.contract?.chainId,
+      'eip155:8453'
+    );
+  });
+
+  test('reads the chain list once, and never for a mainnet-only lookup', async () => {
+    const source = createRasterTokenSource(gateways);
+    const paths: string[] = [];
+    const mock = mockService((call) => {
+      paths.push(call.path);
+      return call.path === '/raster/chains'
+        ? { chainIds: SERVICE_CHAINS }
+        : { tokens: (call.body?.refs ?? []).map(() => null) };
+    });
+    const onBase = { chain: 'base', contractAddress: BASE_CONTRACT, tokenId: '1' };
+    const onMainnet = {
+      chain: 'ethereum',
+      contractAddress: '0x0000000000000000000000000000000000000001',
+      tokenId: '1',
+    };
+    await withMockedFetch(mock, async () => {
+      await source.resolveTokens([onMainnet]);
+      await source.resolveTokens([onBase]);
+      await source.resolveTokens([onBase, onMainnet]);
+    });
+    assert.deepEqual(paths, [
+      '/raster/tokens',
+      '/raster/chains',
+      '/raster/tokens',
+      '/raster/tokens',
+    ]);
+  });
+
+  test('an unreadable chain list fails only the coordinates that need it', async () => {
+    const source = createRasterTokenSource(gateways);
+    const mock = mockService((call) =>
+      call.path === '/raster/chains' ? { nope: true } : { tokens: [fidenza()] }
+    );
+    const results = await withMockedFetch(mock, () =>
+      source.resolveTokens([
+        { chain: 'base', contractAddress: BASE_CONTRACT, tokenId: '1' },
+        {
+          chain: 'ethereum',
+          contractAddress: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
+          tokenId: '78000629',
+        },
+      ])
+    );
+    assert.ok(isFailed(results[0]));
+    assert.match(results[0].error, /Could not read the networks the source resolver looks up/);
+    assert.ok(isResolved(results[1]));
+  });
+
+  test('lookupNetworks answers the service list', async () => {
+    const source = createRasterTokenSource(gateways);
+    const networks = await withMockedFetch(mockService(withChains(() => ({}))), () =>
+      source.lookupNetworks()
+    );
+    assert.deepEqual([...networks], SERVICE_CHAINS);
   });
 
   test('splits more than 40 coordinates into batches and reports progress per batch', async () => {
@@ -348,11 +484,16 @@ describe('createRasterTokenSource', () => {
     assert.match(results[0].error, /Feral File source resolver unreachable/);
   });
 
-  test('the wallet walk pages until the limit and skips unsupported chains', async () => {
+  test('the wallet walk asks the service to filter, keeps listed networks, and counts the rest', async () => {
     const source = createRasterTokenSource(gateways);
+    const noChain = { ...mvp(), chainId: '' };
     const pages = [
-      { tokens: [fidenza(), { ...mvp(), chainId: 'eip155:8453' }], next: 'p2' },
-      { tokens: [mvp(), fidenza()], next: '' },
+      // The service dropped one Polygon row from this page.
+      { tokens: [fidenza(), baseToken()], next: 'p2', skipped: 1 },
+      // A filtered page can be empty and still say more follow.
+      { tokens: [], next: 'p3', skipped: 2 },
+      // A row with no chainId is kept by the service; ff-cli cannot build it.
+      { tokens: [noChain, mvp(), fidenza()], next: '', skipped: 0 },
     ];
     const calls: ServiceCall[] = [];
     const mock = mockService((call) => {
@@ -361,19 +502,25 @@ describe('createRasterTokenSource', () => {
       return {
         tokens: page.tokens.map((token) => ({ quantity: 1, lastAcquiredAt: null, token })),
         next: page.next,
+        skipped: page.skipped,
       };
     });
     const listing = await withMockedFetch(mock, () =>
-      source.listTokensByOwner('0xOwner', { limit: 2 })
+      source.listTokensByOwner('0xOwner', { limit: 3 })
     );
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.equal(calls[0].path, '/raster/tokens-owned');
     assert.equal(calls[0].query.get('address'), '0xOwner');
+    assert.equal(calls[0].query.get('chains'), 'allowed');
     assert.equal(calls[0].query.get('after'), null);
     assert.equal(calls[1].query.get('after'), 'p2');
-    assert.equal(listing.results.length, 2);
-    assert.equal(listing.skippedUnsupported, 1);
+    assert.equal(calls[2].query.get('after'), 'p3');
+    assert.equal(listing.results.length, 3);
+    assert.equal(listing.skippedUnsupported, 4);
     assert.ok(listing.results.every(isResolved));
+    const onBase = listing.results[1];
+    assert.ok(isResolved(onBase));
+    assert.equal(onBase.item.provenance?.contract?.chainId, 'eip155:8453');
   });
 
   test('listing a contract is refused with the user-facing reason', async () => {

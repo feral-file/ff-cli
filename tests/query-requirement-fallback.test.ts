@@ -48,6 +48,9 @@ function fakeSource(
     resolved({ chain: 'ethereum', contractAddress: address, tokenId });
   const source: TokenSource = {
     name,
+    async lookupNetworks() {
+      return new Set(['eip155:1', 'tezos:NetXdQprcVkpaWU']);
+    },
     async resolveTokens(coords) {
       calls.resolve.push(coords);
       return coords.map(resolved);

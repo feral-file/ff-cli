@@ -91,6 +91,12 @@ export interface TokenListing {
 /** TokenSource is what every provider implements. */
 export interface TokenSource {
   readonly name: TokenSourceName;
+  /**
+   * The CAIP-2 networks resolveTokens looks tokens up on. Throws when the
+   * provider cannot tell (Raster's list comes from the source resolver);
+   * Ethereum and Tezos mainnet are always among them.
+   */
+  lookupNetworks(): Promise<ReadonlySet<string>>;
   /** Coordinates to DP-1 items. Never throws per token; failures are results. */
   resolveTokens(coords: TokenCoordinate[], opts?: ResolveOptions): Promise<ResolvedToken[]>;
   /** Tokens held by an address. Throws when the listing itself fails. */

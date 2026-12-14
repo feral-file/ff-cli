@@ -19,6 +19,8 @@ import { validatePlaylist } from '../utilities/playlist-verifier';
 import { isSameEntryForRename } from '../utilities/same-file';
 
 import { getTokenSource, isResolved } from '../utilities/token-source';
+import type { TokenSource } from '../utilities/token-source-contract';
+import { ETHEREUM_MAINNET, TEZOS_MAINNET } from '../utilities/chain-id';
 
 interface EnrichOptions {
   output?: string;
@@ -374,14 +376,36 @@ function reportInvalid(
  * SKIP_COPY explains each skip in the operator's terms rather than the code's.
  * `no-provenance` is the one a person can act on, so it says what to add.
  */
+/**
+ * lookupNetworksOrMainnet asks the token source which networks it looks up.
+ *
+ * When it cannot say (Raster's list comes from the source resolver, which may
+ * be unreachable), enrichment still runs on Ethereum and Tezos mainnet, which
+ * every source covers, and says so: items on other networks are then skipped
+ * as unsupported rather than the whole run failing.
+ */
+async function lookupNetworksOrMainnet(source: TokenSource): Promise<ReadonlySet<string>> {
+  try {
+    return await source.lookupNetworks();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.log(
+      chalk.yellow(
+        `  Could not read the networks the token source looks up (${message});` +
+          ' looking up Ethereum and Tezos mainnet only.'
+      )
+    );
+    return new Set([ETHEREUM_MAINNET, TEZOS_MAINNET]);
+  }
+}
+
 const SKIP_COPY: Record<SkippedItem['reason'], string> = {
   'already-labelled': 'already has a manifest (use --force to replace)',
   'external-ref': 'carries an external ref, which outranks an inline manifest',
   'no-provenance': 'no provenance.contract chain/address/tokenId to look up',
   'ambiguous-chain':
     'chain "evm" names no network; pass --chain-id (e.g. eip155:1) to state it, or add provenance.contract.chainId',
-  'unsupported-network':
-    'its network is not one the token source can look up (Ethereum or Tezos mainnet)',
+  'unsupported-network': 'its network is not one the token source can look up',
   // The lookup adapter keeps only resolved tokens, so there is no per-item
   // reason to relay here.
   'not-indexed': 'the token source returned nothing for it',
@@ -438,6 +462,7 @@ export const enrichCommand = new Command('enrich')
       // whenever it equals the source the token source chose, and enrichment
       // needs it against the curator's source instead.
       const source = getTokenSource();
+      const networks = await lookupNetworksOrMainnet(source);
       const lookup: TokenLookup = async (tokens, onProgressCallback) => {
         const results = await source.resolveTokens(tokens, { onProgress: onProgressCallback });
         return results
@@ -448,6 +473,7 @@ export const enrichCommand = new Command('enrich')
       const result = await enrichPlaylistManifests(playlist, lookup, {
         force: options.force,
         chainId: options.chainId,
+        networks,
         onProgress,
       });
       if (printedProgress) {
