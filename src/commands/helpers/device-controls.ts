@@ -23,9 +23,6 @@ export type ScalingMode = (typeof SCALING_MODES)[number];
 export const TOMBSTONE_MODES = ['timed', 'on', 'off'] as const;
 export type TombstoneMode = (typeof TOMBSTONE_MODES)[number];
 
-export const PANEL_MUTE_MODES = ['on', 'off'] as const;
-export type PanelMuteMode = (typeof PANEL_MUTE_MODES)[number];
-
 export const PANEL_POWER_MODES = ['on', 'standby', 'off'] as const;
 export type PanelPowerMode = (typeof PANEL_POWER_MODES)[number];
 
@@ -45,7 +42,6 @@ export interface PanelOptions {
   brightness?: string;
   contrast?: string;
   volume?: string;
-  mute?: string;
   power?: string;
   json?: boolean;
 }
@@ -389,13 +385,18 @@ export async function runDeviceVolume(
 }
 
 interface ParsedPanelAction {
-  action: 'brightness' | 'contrast' | 'volume' | 'mute' | 'power';
+  action: 'brightness' | 'contrast' | 'volume' | 'power';
   value: number | string;
 }
 
 /**
  * parsePanelAction validates that at most one DDC panel mutation flag was
  * supplied (matching `ddcPanelControl`'s single `{action, value}` RPC).
+ *
+ * There is deliberately no panel mute. FF1 firmware dropped the `mute`
+ * action because MCCS VCP 0x8D is a different function on the Toko driver
+ * board (ffos-user). Use `--volume 0` to silence the monitor speaker, or
+ * `ff-cli device volume --mute` for the FF1's own system audio.
  */
 export function parsePanelAction(options: PanelOptions): ParsedPanelAction | null {
   const chosen: ParsedPanelAction[] = [];
@@ -408,12 +409,6 @@ export function parsePanelAction(options: PanelOptions): ParsedPanelAction | nul
   if (options.volume !== undefined) {
     chosen.push({ action: 'volume', value: parsePercent(options.volume, 'panel volume') });
   }
-  if (options.mute !== undefined) {
-    chosen.push({
-      action: 'mute',
-      value: parseEnum(options.mute, PANEL_MUTE_MODES, 'panel mute'),
-    });
-  }
   if (options.power !== undefined) {
     chosen.push({
       action: 'power',
@@ -422,7 +417,7 @@ export function parsePanelAction(options: PanelOptions): ParsedPanelAction | nul
   }
   if (chosen.length > 1) {
     throw new CommandFailure(
-      'Pass only one panel setting per command (--brightness, --contrast, --volume, --mute, or --power).',
+      'Pass only one panel setting per command (--brightness, --contrast, --volume, or --power).',
       'Each DDC panel change is a separate monitor command.'
     );
   }
@@ -458,7 +453,6 @@ export async function runDevicePanel(
     const brightness = typeof data.brightness === 'number' ? data.brightness : null;
     const contrast = typeof data.contrast === 'number' ? data.contrast : null;
     const volume = typeof data.volume === 'number' ? data.volume : null;
-    const mute = typeof data.mute === 'string' ? data.mute : null;
     const power = typeof data.power === 'string' ? data.power : null;
     const monitor = typeof data.monitor === 'string' ? data.monitor : null;
     const errors =
@@ -470,7 +464,6 @@ export async function runDevicePanel(
       brightness !== null ||
       contrast !== null ||
       volume !== null ||
-      mute !== null ||
       power !== null ||
       monitor !== null;
 
@@ -493,7 +486,6 @@ export async function runDevicePanel(
               ...(brightness !== null ? { brightness } : {}),
               ...(contrast !== null ? { contrast } : {}),
               ...(volume !== null ? { volume } : {}),
-              ...(mute !== null ? { mute } : {}),
               ...(power !== null ? { power } : {}),
               ...(errors && Object.keys(errors).length > 0 ? { errors } : {}),
             },
@@ -522,9 +514,6 @@ export async function runDevicePanel(
     }
     if (volume !== null) {
       console.log(`  Speaker:     ${volume}%`);
-    }
-    if (mute !== null) {
-      console.log(`  Mute:        ${mute}`);
     }
     if (power !== null) {
       console.log(`  Power:       ${power}`);

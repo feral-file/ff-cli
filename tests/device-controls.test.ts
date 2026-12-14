@@ -134,7 +134,6 @@ describe('Slice 2 parsers', () => {
   test('parsePanelAction enforces at most one setting per invocation', () => {
     assert.equal(parsePanelAction({}), null);
     assert.deepEqual(parsePanelAction({ brightness: '70' }), { action: 'brightness', value: 70 });
-    assert.deepEqual(parsePanelAction({ mute: 'ON' }), { action: 'mute', value: 'on' });
     assert.deepEqual(parsePanelAction({ power: 'Standby' }), { action: 'power', value: 'standby' });
     assert.throws(() => parsePanelAction({ brightness: '50', contrast: '60' }), CommandFailure);
   });

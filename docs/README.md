@@ -172,7 +172,7 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`)
 - `device rotate [name]` – Rotate screen orientation by 90 degrees (`--counterclockwise`, `--json`)
 - `device volume [name]` – Read or set system volume and mute (`--set <0-100>`, `--mute`, `--unmute`, `--json`)
-- `device panel [name]` – Read or adjust attached monitor DDC/CI panel settings (one setting per command: `--brightness <0-100>`, `--contrast <0-100>`, `--volume <0-100>`, `--mute <on|off>`, `--power <on|standby|off>`, `--json`)
+- `device panel [name]` – Read or adjust attached monitor DDC/CI panel settings (one setting per command: `--brightness <0-100>`, `--contrast <0-100>`, `--volume <0-100>`, `--power <on|standby|off>`, `--json`)
 - `device settings [name]` – Read or update saved display settings (`--framing <artwork|fit|fill>`, `--scaling <fit|fill|stretch|auto>`, `--tombstone <timed|on|off>`, `--json`)
 - `device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`, `--json`)
 - `device reboot [name]` – Reboot an FF1 (`--json`)

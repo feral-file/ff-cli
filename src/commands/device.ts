@@ -193,7 +193,6 @@ deviceCommand
   .option('--brightness <0-100>', 'Set monitor brightness (0–100)')
   .option('--contrast <0-100>', 'Set monitor contrast (0–100)')
   .option('--volume <0-100>', 'Set monitor speaker volume (0–100)')
-  .option('--mute <on|off>', 'Set monitor speaker mute (on or off)')
   .option('--power <on|standby|off>', 'Set monitor power state (on, standby, or off)')
   .option('--json', 'Print raw JSON response')
   .action(async (name: string | undefined, options: PanelOptions) => {
