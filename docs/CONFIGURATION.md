@@ -244,7 +244,7 @@ There is no fallback between the two. A token Raster does not cover, or one that
 
 Raster has no way to list a contract's tokens. With `tokenSource: "raster"`, a `build_playlist` requirement without `tokenIds` fails with a message saying so, and a `query_address` requirement for an address that holds nothing is not retried as a contract. Give token ids, an owner address, or run `find` on the series URL instead.
 
-Networks differ by source. The indexer builds Ethereum mainnet and Tezos mainnet tokens only. Raster also builds tokens on every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today), in a wallet, from a coordinate (`"chain": "base"` or `"chain": "eip155:8453"`), and in `enrich`. Each such item states its network in `provenance.contract.chainId`. Tokens on other chains are skipped and counted. A series from `find` is Ethereum and Tezos only with either source, because the source resolver's `/series` is.
+Networks differ by source. The indexer builds Ethereum mainnet and Tezos mainnet tokens only. Raster also builds tokens on every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today), in a wallet, in a `build_playlist` requirement (`"blockchain": "base"` or `"blockchain": "eip155:8453"`), and in `enrich`. Each such item states its network in `provenance.contract.chainId`. Tokens on other chains are skipped and counted. A series from `find` is Ethereum and Tezos only with either source, because the source resolver's `/series` is.
 
 ## ipfsGateways
 
