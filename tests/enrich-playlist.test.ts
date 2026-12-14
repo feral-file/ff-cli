@@ -453,9 +453,10 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(seen[0][0].chain, 'ethereum');
   });
 
-  // The token sources reach Ethereum and Tezos mainnet only. Looking a Base
-  // work up on Ethereum is exactly the wrong-artwork failure DP-1 v1.2.0 exists
-  // to prevent, so it is reported, not attempted.
+  // Without `networks` only Ethereum and Tezos mainnet are looked up (the
+  // indexer source's reach). Looking a Base work up on Ethereum is exactly the
+  // wrong-artwork failure DP-1 v1.2.0 exists to prevent, so it is reported,
+  // not attempted.
   test('does not look up a network the token source cannot reach', async () => {
     const onBase = provenance('0xaaa', '1', 'evm');
     (onBase.contract as Record<string, unknown>).chainId = 'eip155:8453';
@@ -466,6 +467,35 @@ describe('enrichPlaylistManifests', () => {
       return [];
     });
     assert.equal(called, false);
+    assert.equal(result.skipped[0].reason, 'unsupported-network');
+  });
+
+  test('looks a work up on another network the token source lists, by its chainId', async () => {
+    const onBase = provenance('0xaaa', '1', 'evm');
+    (onBase.contract as Record<string, unknown>).chainId = 'eip155:8453';
+    const playlist = playlistOf(item({ provenance: onBase }));
+    const seen: TokenCoordinate[][] = [];
+    const response = provenance('0xAAA', '1', 'evm');
+    (response.contract as Record<string, unknown>).chainId = 'eip155:8453';
+    const result = await enrichPlaylistManifests(
+      playlist,
+      async (tokens) => {
+        seen.push(tokens);
+        return [{ provenance: response, inlineManifest: MANIFEST }];
+      },
+      { networks: new Set(['eip155:1', 'tezos:NetXdQprcVkpaWU', 'eip155:8453']) }
+    );
+    assert.equal(seen[0][0].chain, 'eip155:8453');
+    assert.equal(result.enriched, 1);
+  });
+
+  test('a listed network still skips a network the source does not list', async () => {
+    const onPolygon = provenance('0xaaa', '1', 'evm');
+    (onPolygon.contract as Record<string, unknown>).chainId = 'eip155:137';
+    const playlist = playlistOf(item({ provenance: onPolygon }));
+    const result = await enrichPlaylistManifests(playlist, async () => [], {
+      networks: new Set(['eip155:1', 'tezos:NetXdQprcVkpaWU', 'eip155:8453']),
+    });
     assert.equal(result.skipped[0].reason, 'unsupported-network');
   });
 

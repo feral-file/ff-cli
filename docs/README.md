@@ -144,7 +144,7 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
   - Without a terminal, pass `-y`: a question with no terminal to answer it fails with exit 1 and names the flag, rather than waiting or exiting 0 with nothing built
 - `enrich <file>` – Add missing artist, title, and thumbnail metadata to a playlist that already exists. Resolves each item by its `provenance.contract` and writes an inline Ref Manifest; `source`, `duration`, `title`, and `id` are never touched. Drops the signature when it changes anything, so re-sign afterwards. With the opt-in Raster token source no still image is supplied, so `enrich` adds artist and description but no thumbnail; thumbnails come from the default indexer source
   - DP-1 `evm` names a chain family rather than a network. An item whose contract carries `chainId` (DP-1 v1.2.0) is looked up on that network; an `evm` contract without one is skipped unless `--chain-id <caip2>` states the network, which is then written into those contracts. Getting that wrong attaches another artwork's metadata
-  - Only Ethereum and Tezos mainnet can be looked up; items on another network are reported, not looked up elsewhere
+  - The default indexer source looks up Ethereum and Tezos mainnet only. The Raster token source also looks up every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today). An item on a network the source does not look up is reported, not looked up elsewhere
   - Options: `-o, --output <file>`, `--force` (replace existing manifests), `--chain-id <caip2>` (e.g. `eip155:1`), `-v, --verbose`
 - `publish <file>` – Publish a playlist to a feed server (runs `verify` before upload and rejects unsigned or broken playlists)
   - Options: `-s, --server <index>` (server index if multiple configured), `--replace` (replace the playlist already stored under this document id instead of creating a new one), `-k, --key <privateKey>` (signs the replace authorization; `--replace` only), `--key-file <path>` (the same key, read from a file)
@@ -225,7 +225,7 @@ cat params.json | ff-cli build -o playlist.json
 
 `params.json` should include `requirements` and optional `playlistSettings`. See `examples/params-example.json`. Each requirement has a `type`:
 
-- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. Omitting `tokenIds` asks for random tokens from the contract, which only the default indexer token source supports.
+- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. `blockchain` is `ethereum` or `tezos`; with the Raster token source it can also be another network the source resolver lists (`base`, `arbitrum`, `optimism`, `zora`, `shape`, or a CAIP-2 id such as `eip155:8453`). Omitting `tokenIds` asks for random tokens from the contract, which only the default indexer token source supports.
 - `feral_file_artwork` — `artworkId` (a Feral File public artwork id or `/exhibitions/artwork/{id}` URL)
 - `query_address` — `ownerAddress`, optional `quantity` (first matches in provider order), optional `includeContracts` (contract address allowlist applied before quantity)
 - `fetch_feed` — `playlistName`, `quantity`

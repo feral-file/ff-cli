@@ -8,6 +8,7 @@
  * polling that makes unseen tokens slow (ff-cli#132).
  */
 
+import { ETHEREUM_MAINNET, TEZOS_MAINNET } from './chain-id';
 import type {
   ListOptions,
   ResolveOptions,
@@ -80,10 +81,19 @@ async function walkOwner(address: string, limit: number | 'all'): Promise<Indexe
   return rows;
 }
 
+/**
+ * INDEXER_NETWORKS are the networks the indexer path looks up: buildTokenCID
+ * in nft-indexer.js throws for any other chain.
+ */
+const INDEXER_NETWORKS: ReadonlySet<string> = new Set([ETHEREUM_MAINNET, TEZOS_MAINNET]);
+
 /** createIndexerTokenSource builds the indexer provider. */
 export function createIndexerTokenSource(): TokenSource {
   return {
     name: 'indexer',
+    async lookupNetworks() {
+      return INDEXER_NETWORKS;
+    },
     async resolveTokens(coords, opts: ResolveOptions = {}) {
       const raw: Array<{
         success: boolean;

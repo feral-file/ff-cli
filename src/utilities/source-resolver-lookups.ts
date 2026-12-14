@@ -93,6 +93,21 @@ export interface TokenRef {
 }
 
 /**
+ * NetworkTokenRef is a `/raster/tokens` ref on a network other than Ethereum
+ * or Tezos mainnet, named by its CAIP-2 `chainId` (e.g. `eip155:8453`). The
+ * service accepts the networks `GET /raster/chains` lists; mainnet refs keep
+ * the `chain` name (TokenRef).
+ */
+export interface NetworkTokenRef {
+  chainId: string;
+  contract: string;
+  tokenId: string;
+}
+
+/** RasterTokenRef is one `/raster/tokens` ref, by chain name or by chainId. */
+export type RasterTokenRef = TokenRef | NetworkTokenRef;
+
+/**
  * RASTER_REFS_PER_REQUEST is the most refs `/raster/tokens` takes at once
  * (the size ff-app measured: each alias carries full media and credits).
  */
@@ -168,7 +183,7 @@ export async function lookupRasterArtistWorks(artistId: string): Promise<RasterA
  * @param refs - The coordinates, at most RASTER_REFS_PER_REQUEST
  * @returns One record per ref in order; null where Raster does not cover it
  */
-export async function lookupRasterTokens(refs: TokenRef[]): Promise<(RasterToken | null)[]> {
+export async function lookupRasterTokens(refs: RasterTokenRef[]): Promise<(RasterToken | null)[]> {
   if (refs.length > RASTER_REFS_PER_REQUEST) {
     throw new Error(`lookupRasterTokens takes at most ${RASTER_REFS_PER_REQUEST} refs per call.`);
   }
@@ -183,21 +198,67 @@ export async function lookupRasterTokens(refs: TokenRef[]): Promise<(RasterToken
 }
 
 /**
- * lookupRasterTokensOwned reads one page of what an address holds on Raster.
+ * lookupRasterChains reads the CAIP-2 chain ids `/raster/tokens` accepts
+ * (`GET /raster/chains`): Ethereum and Tezos mainnet, then the EVM networks
+ * the service is configured for. ff-cli asks the service instead of keeping
+ * its own copy, because every client copying the list by hand is how the
+ * clients came to disagree (feral-file/ff-source-resolver-service#38).
+ *
+ * @returns The chain ids, in the service's order
+ * @throws Error when the service fails or answers without a list
+ */
+export async function lookupRasterChains(): Promise<string[]> {
+  const body = await serviceRequest<{ chainIds?: unknown }>({ path: '/raster/chains' });
+  const ids = body?.chainIds;
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || id === '')) {
+    throw new Error('The source resolver answered /raster/chains without a chain list.');
+  }
+  return ids as string[];
+}
+
+/** OwnedTokensPage is one `/raster/tokens-owned?chains=allowed` page. */
+export interface OwnedTokensPage {
+  tokens: OwnedTokenRecord[];
+  /** The next page's cursor; '' at the end. A page can be empty and still have one. */
+  next: string;
+  /** Rows on this page the service dropped for being on a chain it does not look up. */
+  skipped: number;
+}
+
+/**
+ * lookupRasterTokensOwned reads one page of what an address holds on Raster,
+ * on the chains the service looks up (`chains=allowed`).
+ *
+ * The service filters, not ff-cli: Raster lists holdings on every chain it
+ * covers, and the service drops the ones outside `GET /raster/chains` and
+ * counts them in `skipped`, so the walk and the by-coordinate lookups always
+ * agree on what is supported. A filtered page can be short, or empty with a
+ * `next`: only an empty `next` ends the walk.
  *
  * @param address - An Ethereum or Tezos address
  * @param options - `first` (at most 250) and the previous page's `next`
- * @returns The page's records and the next cursor ('' at the end)
+ * @returns The page's records, the next cursor and the dropped-row count
  */
 export async function lookupRasterTokensOwned(
   address: string,
   options: { first: number; after?: string }
-): Promise<{ tokens: OwnedTokenRecord[]; next: string }> {
-  const body = await serviceRequest<{ tokens: OwnedTokenRecord[]; next: string }>({
-    path: '/raster/tokens-owned',
-    query: { address: address.trim(), first: options.first, after: options.after },
-  });
-  return { tokens: body?.tokens ?? [], next: body?.next ?? '' };
+): Promise<OwnedTokensPage> {
+  const body = await serviceRequest<{ tokens: OwnedTokenRecord[]; next: string; skipped?: number }>(
+    {
+      path: '/raster/tokens-owned',
+      query: {
+        address: address.trim(),
+        first: options.first,
+        after: options.after,
+        chains: 'allowed',
+      },
+    }
+  );
+  return {
+    tokens: body?.tokens ?? [],
+    next: body?.next ?? '',
+    skipped: typeof body?.skipped === 'number' ? body.skipped : 0,
+  };
 }
 
 /** PageTokens is what `GET /tokens` says a page holds: its title and its tokens' coordinates. */

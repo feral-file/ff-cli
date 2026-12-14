@@ -48,6 +48,9 @@ function fakeSource(
     resolved({ chain: 'ethereum', contractAddress: address, tokenId });
   const source: TokenSource = {
     name,
+    async lookupNetworks() {
+      return new Set(['eip155:1', 'tezos:NetXdQprcVkpaWU']);
+    },
     async resolveTokens(coords) {
       calls.resolve.push(coords);
       return coords.map(resolved);
@@ -218,6 +221,61 @@ describe('queryRequirement build_playlist', () => {
       ['7', '8']
     );
     assert.equal(items.length, 2);
+  });
+});
+
+describe('queryRequirement build_playlist networks', () => {
+  for (const blockchain of ['base', 'arbitrum', 'eip155:8453']) {
+    test(`"${blockchain}" reaches the token source as the coordinate chain`, async () => {
+      const { source, calls } = fakeSource('raster', { canListContracts: false });
+      const items = await utilities.queryRequirement(
+        {
+          type: 'build_playlist',
+          blockchain,
+          contractAddress: '0x84c2e48bb829e17b0c0b8277db8ec223ab276b4c',
+          tokenIds: ['309'],
+        },
+        undefined,
+        source
+      );
+      assert.equal(calls.resolve.length, 1);
+      assert.equal(calls.resolve[0][0].chain, blockchain);
+      assert.equal(items.length, 1);
+    });
+  }
+
+  test('"eth" is spelled out for the indexer and a name is lowercased', async () => {
+    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+    for (const blockchain of ['eth', 'Base']) {
+      await utilities.queryRequirement(
+        { type: 'build_playlist', blockchain, contractAddress: EVM_ADDRESS, tokenIds: ['1'] },
+        undefined,
+        source
+      );
+    }
+    assert.deepEqual(
+      calls.resolve.map((coords) => coords[0].chain),
+      ['ethereum', 'base']
+    );
+  });
+
+  test('a network the source refuses is missing from the build, with its reason', async () => {
+    const { source } = fakeSource('indexer', { canListContracts: true });
+    source.resolveTokens = async (coords) =>
+      coords.map((coordinate) => ({
+        success: false as const,
+        coordinate,
+        error: `Unsupported chain: ${coordinate.chain}. Only ethereum and tezos are supported.`,
+      }));
+    const report: { missing?: number; wanted?: number } = {};
+    const items = await utilities.queryRequirement(
+      { type: 'build_playlist', blockchain: 'base', contractAddress: EVM_ADDRESS, tokenIds: ['1'] },
+      undefined,
+      source,
+      report
+    );
+    assert.equal(items.length, 0);
+    assert.deepEqual(report, { missing: 1, wanted: 1 });
   });
 });
 

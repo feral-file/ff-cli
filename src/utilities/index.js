@@ -294,11 +294,39 @@ async function queryOwnerRequirement(ownerAddress, quantity, duration, source, i
 }
 
 /**
+ * chainOfRequirement turns a build_playlist `blockchain` into a coordinate
+ * chain, or '' when it names nothing.
+ *
+ * `eth` is spelled out because the indexer source reads `ethereum` only. Any
+ * other name is passed on as written (trimmed, and lowercased unless it is a
+ * CAIP-2 id, whose reference part is case-sensitive for Tezos).
+ *
+ * @param {unknown} blockchain - The requirement's blockchain
+ * @returns {string} The coordinate chain, or ''
+ */
+function chainOfRequirement(blockchain) {
+  const raw = typeof blockchain === 'string' ? blockchain.trim() : '';
+  if (raw.includes(':')) {
+    return raw;
+  }
+  const name = raw.toLowerCase();
+  return name === 'eth' ? 'ethereum' : name;
+}
+
+/**
  * queryTokenIdsRequirement handles a build_playlist requirement.
  *
  * With token ids, the coordinates are resolved directly. Without them the
  * contract is listed; a source that cannot list contracts fails the
  * requirement with its reason (no owner-address guess on that path).
+ *
+ * `blockchain` is passed to the token source as the coordinate's chain, not
+ * checked against a list here: which networks resolve is the source's call
+ * (TokenSource.lookupNetworks). The indexer source takes Ethereum and Tezos
+ * mainnet; the Raster source also takes every network the source resolver
+ * lists (`base`, `arbitrum`, `eip155:8453`, …). A network the source does not
+ * take fails each token with the source's own reason, which
+ * resolveCoordinates prints, and the build counts as missing.
  *
  * @param {Object} requirement - build_playlist requirement
  * @param {number} [duration] - Explicit display seconds
@@ -329,10 +357,8 @@ async function queryTokenIdsRequirement(requirement, duration, source, report = 
     return await queryTokensByAddress(contractAddress, quantity, duration, {}, source);
   }
 
-  const chain = String(blockchain || '').toLowerCase();
-  const knownChain =
-    chain === 'tezos' ? 'tezos' : chain === 'ethereum' || chain === 'eth' ? 'ethereum' : '';
-  if (!knownChain) {
+  const chain = chainOfRequirement(blockchain);
+  if (!chain) {
     console.log(chalk.yellow(`   Unsupported blockchain: ${blockchain}`));
     return [];
   }
@@ -341,7 +367,7 @@ async function queryTokenIdsRequirement(requirement, duration, source, report = 
     return [];
   }
 
-  const coords = tokenIds.map((tokenId) => ({ chain: knownChain, contractAddress, tokenId }));
+  const coords = tokenIds.map((tokenId) => ({ chain, contractAddress, tokenId }));
   let items = await resolveCoordinates(coords, duration, source);
   // Named token ids are an exact request: each one that does not resolve is
   // something the caller asked for and did not get. The build loop turns this

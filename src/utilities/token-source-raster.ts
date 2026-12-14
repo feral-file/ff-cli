@@ -8,6 +8,14 @@
  * with the same code the indexer path uses. Item ids, provenance, inline
  * manifests and timing therefore come out identical in shape to the indexer's.
  *
+ * Networks: Ethereum and Tezos mainnet, and every other network the service
+ * lists at `GET /raster/chains` (Base, Arbitrum One, …). The list is read from
+ * the service, never copied here, and the wallet walk asks the service to
+ * filter by the same list (`chains=allowed`), so a lookup and a walk always
+ * agree on what is supported. A token keeps its own network (`caip2Chain`),
+ * which token-item.ts writes as `provenance.contract.chainId` and folds into
+ * the item id.
+ *
  * What Raster cannot do, and how this provider answers instead of guessing:
  *   - no contract listing query: listTokensByContract throws a capability
  *     error rather than inventing a probe;
@@ -24,9 +32,12 @@ import { normalizeTokenCoords } from '@feralfile/source-resolver';
 import * as logger from '../logger';
 import {
   RASTER_REFS_PER_REQUEST,
+  lookupRasterChains,
   lookupRasterTokens,
   lookupRasterTokensOwned,
+  type RasterTokenRef,
 } from './source-resolver-lookups';
+import { ETHEREUM_MAINNET, TEZOS_MAINNET, networkOfToken } from './chain-id';
 import { fixUpMediaUrl, type IpfsGateways } from './media-url';
 import { convertToDP1Item, resolveTokenStandard, type TokenData } from './token-item';
 import {
@@ -40,7 +51,11 @@ import {
   type TokenSource,
 } from './token-source-contract';
 
-/** IndexerChain is a chain ff-cli builds items for, in the client vocabulary. */
+/**
+ * IndexerChain is a token's chain family in the client vocabulary. Every EVM
+ * network is `ethereum`, as on the indexer path (chainOfContract); the network
+ * itself travels in StandardToken.caip2Chain.
+ */
 export type IndexerChain = 'ethereum' | 'tezos';
 
 /** RasterArtist is an artist as embedded on a Raster token or artwork. */
@@ -90,11 +105,30 @@ export interface RasterToken {
   artists: RasterArtist[];
 }
 
-/** CAIP-2 chains ff-cli builds items for. Others are skipped and counted. */
-const CAIP_TO_CHAIN: Record<string, IndexerChain> = {
-  'eip155:1': 'ethereum',
-  'tezos:NetXdQprcVkpaWU': 'tezos',
-};
+/** EVM_NETWORK is the shape of an EIP-155 CAIP-2 chain id. */
+const EVM_NETWORK = /^eip155:[1-9][0-9]*$/;
+
+/**
+ * chainOfNetwork names a network's family, or null when ff-cli cannot build
+ * items on it: Tezos test networks and non-EVM namespaces. Which EVM networks
+ * are looked up at all is the service's call (`GET /raster/chains`), not this
+ * function's: a row on an EVM network only ever arrives because the service
+ * looked it up or listed it.
+ */
+function chainOfNetwork(chainId: string): IndexerChain | null {
+  if (chainId === TEZOS_MAINNET) {
+    return 'tezos';
+  }
+  return EVM_NETWORK.test(chainId) ? 'ethereum' : null;
+}
+
+/** isMainnet reports whether every service version looks a network up. */
+function isMainnet(network: string): boolean {
+  return network === ETHEREUM_MAINNET || network === TEZOS_MAINNET;
+}
+
+/** NO_NETWORKS answers a batch that needs no service chain list. */
+const NO_NETWORKS: ReadonlySet<string> = new Set();
 
 /** Raster standards DP-1 can name; others become `other` (see rasterTokenStandard). */
 const RASTER_STANDARDS: Record<string, string> = {
@@ -219,7 +253,7 @@ export function rasterTokenToStandardToken(
   gateways: IpfsGateways,
   requested?: TokenCoordinate
 ): TokenData {
-  const chain = CAIP_TO_CHAIN[token.chainId];
+  const chain = chainOfNetwork(token.chainId);
   const rawAddress = token.contractAddress ?? requested?.contractAddress;
   if (!chain || !rawAddress) {
     return { success: false, error: `Unsupported chain ${token.chainId}` };
@@ -303,21 +337,29 @@ function coordinateOf(tokenData: TokenData, token: RasterToken): TokenCoordinate
 }
 
 /**
- * normalizeChain maps a coordinate's chain to Raster's vocabulary, or null.
+ * networkOfCoordinate names the network a coordinate is on, or null.
  *
- * The address prefix outranks the caller's chain name: `KT…` is Tezos and
- * `0x…` is EVM whatever the caller said, mirroring the auto-correction the
- * indexer path applied. Only Ethereum and Tezos mainnet are supported.
+ * The address prefix outranks the caller's chain name: `KT…` is Tezos
+ * mainnet whatever the caller said, mirroring the auto-correction the indexer
+ * path applied. A `0x…` address is on the EVM network the chain names: a
+ * client name (`ethereum`, `base`, `arbitrum`, … see chain-id.ts) or a CAIP-2
+ * id (`eip155:8453`). `eth` and `evm` read as Ethereum mainnet, as they always
+ * have here. Whether the service looks that network up is checked separately
+ * (rejectionFor), against `GET /raster/chains`.
  */
-function normalizeChain(coord: TokenCoordinate): IndexerChain | null {
+function networkOfCoordinate(coord: TokenCoordinate): string | null {
   if (coord.contractAddress.startsWith('KT')) {
-    return 'tezos';
+    return TEZOS_MAINNET;
   }
-  if (coord.contractAddress.startsWith('0x')) {
-    const chain = coord.chain.toLowerCase();
-    return chain === 'ethereum' || chain === 'eth' || chain === 'evm' ? 'ethereum' : null;
+  if (!coord.contractAddress.startsWith('0x')) {
+    return null;
   }
-  return null;
+  const name = coord.chain.trim().toLowerCase();
+  if (name === 'eth' || name === 'evm') {
+    return ETHEREUM_MAINNET;
+  }
+  const network = networkOfToken({ caip2Chain: coord.chain, chain: coord.chain });
+  return network && EVM_NETWORK.test(network) ? network : null;
 }
 
 /** reportProgress calls a progress callback, which must never break a run. */
@@ -337,13 +379,27 @@ const DECIMAL_TOKEN_ID = /^\d+$/;
  *
  * Checked before batching because the service validates every ref of a
  * request together (and Raster every variable of a query): one non-decimal
- * token id (`0x1f`, `#12`, a typo) or malformed contract rejects the whole
- * request, which would fail up to 39 valid neighbours with an unrelated error.
+ * token id (`0x1f`, `#12`, a typo), malformed contract or network the service
+ * does not take rejects the whole request, which would fail up to 39 valid
+ * neighbours with an unrelated error.
+ *
+ * @param coord - The coordinate
+ * @param networks - The service's chain list for a batch with a non-mainnet
+ *   network (see networksForBatch), or the error reading it
  */
-function rejectionFor(coord: TokenCoordinate): string {
-  const chain = normalizeChain(coord);
-  if (chain === null) {
-    return `Unsupported chain "${coord.chain}" (Ethereum and Tezos mainnet only)`;
+function rejectionFor(coord: TokenCoordinate, networks: ReadonlySet<string> | Error): string {
+  const network = networkOfCoordinate(coord);
+  const chain = network === null ? null : chainOfNetwork(network);
+  if (network === null || chain === null) {
+    return `Unsupported chain "${coord.chain}"`;
+  }
+  if (!isMainnet(network)) {
+    if (networks instanceof Error) {
+      return `Could not read the networks the source resolver looks up: ${networks.message}`;
+    }
+    if (!networks.has(network)) {
+      return `Unsupported chain "${coord.chain}" (the source resolver looks up ${[...networks].join(', ')})`;
+    }
   }
   if (!DECIMAL_TOKEN_ID.test(String(coord.tokenId ?? '').trim())) {
     return `Invalid token id "${coord.tokenId}" (expected a decimal integer)`;
@@ -363,44 +419,83 @@ function rejectionFor(coord: TokenCoordinate): string {
 }
 
 /**
+ * refFor writes a sendable coordinate as a `/raster/tokens` ref: mainnet by
+ * the `chain` name every service version reads, any other network by its
+ * CAIP-2 `chainId`.
+ */
+function refFor(coord: TokenCoordinate): RasterTokenRef {
+  const network = networkOfCoordinate(coord) as string;
+  const contract = coord.contractAddress.trim();
+  const tokenId = String(coord.tokenId).trim();
+  if (isMainnet(network)) {
+    return { chain: chainOfNetwork(network) as IndexerChain, contract, tokenId };
+  }
+  return { chainId: network, contract, tokenId };
+}
+
+/** ServiceNetworks reads the service's chain list, once per token source. */
+type ServiceNetworks = () => Promise<ReadonlySet<string>>;
+
+/**
+ * networksForBatch reads the service's chain list only when the batch needs
+ * it: a batch on Ethereum and Tezos mainnet alone never waits on it, nor fails
+ * when it cannot be read. A failure is returned, not thrown, so it fails only
+ * the coordinates on other networks.
+ */
+async function networksForBatch(
+  batch: TokenCoordinate[],
+  serviceNetworks: ServiceNetworks
+): Promise<ReadonlySet<string> | Error> {
+  const needsList = batch.some((coord) => {
+    const network = networkOfCoordinate(coord);
+    return network !== null && !isMainnet(network);
+  });
+  if (!needsList) {
+    return NO_NETWORKS;
+  }
+  try {
+    return await serviceNetworks();
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/**
  * resolveBatch looks up one batch and turns each answer into a result.
  * Coordinates that cannot be sent fail on their own; a failed request fails
  * every coordinate it carried with the same reason.
  */
 async function resolveBatch(
   batch: TokenCoordinate[],
+  serviceNetworks: ServiceNetworks,
   gateways: IpfsGateways,
   duration?: number
 ): Promise<ResolvedToken[]> {
-  const lookups = batch.filter((coord) => rejectionFor(coord) === '');
+  const networks = await networksForBatch(batch, serviceNetworks);
+  const lookups = batch.filter((coord) => rejectionFor(coord, networks) === '');
   let rows: (RasterToken | null)[];
   try {
-    rows = await lookupRasterTokens(
-      lookups.map((coord) => ({
-        chain: normalizeChain(coord) as IndexerChain,
-        contract: coord.contractAddress.trim(),
-        tokenId: String(coord.tokenId).trim(),
-      }))
-    );
+    rows = await lookupRasterTokens(lookups.map(refFor));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return batch.map((coordinate) => {
-      const rejection = rejectionFor(coordinate);
+      const rejection = rejectionFor(coordinate, networks);
       return { success: false, coordinate, error: rejection || message };
     });
   }
   const byCoord = new Map(lookups.map((coord, i) => [coord, rows[i]]));
-  return batch.map((coordinate) => resolveOne(coordinate, byCoord, gateways, duration));
+  return batch.map((coordinate) => resolveOne(coordinate, networks, byCoord, gateways, duration));
 }
 
 /** resolveOne turns one coordinate's row (or its absence) into a result. */
 function resolveOne(
   coordinate: TokenCoordinate,
+  networks: ReadonlySet<string> | Error,
   rows: Map<TokenCoordinate, RasterToken | null>,
   gateways: IpfsGateways,
   duration?: number
 ): ResolvedToken {
-  const rejection = rejectionFor(coordinate);
+  const rejection = rejectionFor(coordinate, networks);
   if (rejection) {
     return { success: false, coordinate, error: rejection };
   }
@@ -415,6 +510,10 @@ function resolveOne(
  * walkOwnedTokens pages through an address's holdings until `limit` supported
  * tokens are collected or the walk ends. Any page failure throws: a silently
  * truncated wallet would look like a complete one.
+ *
+ * The service drops rows on networks it does not look up and counts them
+ * (`skipped`); a row it keeps that ff-cli still cannot build (no chainId, no
+ * contract) is counted here, so the total is every holding left out.
  */
 async function walkOwnedTokens(
   address: string,
@@ -425,8 +524,9 @@ async function walkOwnedTokens(
   let after: string | undefined;
   do {
     const page = await lookupRasterTokensOwned(address, { first: OWNED_PAGE_SIZE, after });
+    skippedUnsupported += page.skipped;
     for (const { token } of page.tokens) {
-      if (!CAIP_TO_CHAIN[token.chainId] || !token.contractAddress) {
+      if (!chainOfNetwork(token.chainId) || !token.contractAddress) {
         skippedUnsupported += 1;
       } else if (limit === 'all' || tokens.length < limit) {
         tokens.push(token);
@@ -435,6 +535,25 @@ async function walkOwnedTokens(
     after = page.next || undefined;
   } while (after && (limit === 'all' || tokens.length < limit));
   return { tokens, skippedUnsupported };
+}
+
+/**
+ * memoizedServiceNetworks reads `GET /raster/chains` at most once per token
+ * source, sharing the read among batches. A failed read is forgotten, so a
+ * later batch asks again rather than inheriting a transient failure.
+ */
+function memoizedServiceNetworks(): ServiceNetworks {
+  let read: Promise<ReadonlySet<string>> | undefined;
+  return () => {
+    read ??= lookupRasterChains().then(
+      (ids) => new Set(ids),
+      (error: unknown) => {
+        read = undefined;
+        throw error;
+      }
+    );
+    return read;
+  };
 }
 
 /**
@@ -447,13 +566,15 @@ async function walkOwnedTokens(
  * @param gateways - Resolved IPFS gateways from config
  */
 export function createRasterTokenSource(gateways: IpfsGateways): TokenSource {
+  const serviceNetworks = memoizedServiceNetworks();
   return {
     name: 'raster',
+    lookupNetworks: serviceNetworks,
     async resolveTokens(coords, opts: ResolveOptions = {}) {
       const results: ResolvedToken[] = [];
       for (let i = 0; i < coords.length; i += RASTER_REFS_PER_REQUEST) {
         const batch = coords.slice(i, i + RASTER_REFS_PER_REQUEST);
-        results.push(...(await resolveBatch(batch, gateways, opts.duration)));
+        results.push(...(await resolveBatch(batch, serviceNetworks, gateways, opts.duration)));
         reportProgress(opts, results.length, coords.length);
       }
       logger.debug(`[Raster] Resolved ${results.filter((r) => r.success).length}/${coords.length}`);

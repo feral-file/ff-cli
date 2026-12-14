@@ -41,6 +41,7 @@ const CHAIN_NAME_TO_CHAIN_ID: Record<string, string> = {
   base: 'eip155:8453',
   arbitrum: 'eip155:42161',
   zora: 'eip155:7777777',
+  shape: 'eip155:360',
   tezos: TEZOS_MAINNET,
 };
 
