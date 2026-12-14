@@ -374,7 +374,7 @@ You can also manage devices independently with:
 - `ff-cli device schedule [name]` – Read or update an FF1's sleep schedule (`--enable`, `--disable`, `--sleep <HH:MM>`, `--wake <HH:MM>`, `--days <sun..sat|all|weekdays|weekends>`, `--json`). Partial updates preserve the current enabled state.
 - `ff-cli device rotate [name]` – Rotate screen orientation by 90 degrees clockwise (or `--counterclockwise`).
 - `ff-cli device volume [name]` – Read or set system volume (`--set <0-100>`) and mute state (`--mute` / `--unmute`).
-- `ff-cli device panel [name]` – Read attached monitor DDC/CI status or adjust one monitor setting per command (`--brightness`, `--contrast`, `--volume`, `--mute on|off`, `--power on|standby|off`).
+- `ff-cli device panel [name]` – Read attached monitor DDC/CI status or adjust one monitor setting per command (`--brightness`, `--contrast`, `--volume`, `--power on|standby|off`).
 - `ff-cli device settings [name]` – Read or update saved display preferences (`--framing artwork|fit|fill`, `--scaling fit|fill|stretch|auto`, `--tombstone timed|on|off`).
 - `ff-cli device duration [name]` – Read or set the default item duration override (`--set <seconds|auto>`).
 - `ff-cli device reboot [name]` – Request an FF1 reboot.
