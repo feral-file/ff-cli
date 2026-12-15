@@ -3,7 +3,7 @@
  * Raster and the marketplaces for Feral File's clients (owner decision,
  * 2026-11-18). ff-cli keeps no lookup code of its own for them: `find` asks
  * the service which work a link names and which tokens a series holds, and
- * the opt-in Raster token source reads Raster's records through it.
+ * the Raster token source (the only one) reads Raster's records through it.
  * Raster's API key lives only in the service.
  *
  * Auth: ff-cli carries its own named client key (the service's
@@ -40,7 +40,7 @@ const LOOKUP_TIMEOUT_MS = 35_000;
 
 /**
  * TOKENS_TIMEOUT_MS bounds `GET /tokens`, which is not a lookup route: it
- * resolves the page and then polls the indexer for unseen tokens (a 45 s
+ * resolves the page and then waits on the service's own indexing of unseen tokens (a 45 s
  * budget of its own), so a cold collection legitimately takes longer than
  * any lookup.
  */
@@ -221,12 +221,34 @@ function failureFor(status: number, body: ServiceErrorBody | null): Error {
   const message = body?.message ?? '';
   const described = `Feral File source resolver ${status}${code ? ` ${code}` : ''}${message ? `: ${message}` : ''}`;
   if (message === UNAUTHORIZED_MESSAGE || REFUSAL_STATUSES.has(status)) {
-    return new SourceResolverUnavailableError(`${described} (it refused this ff-cli's key)`);
+    return new SourceResolverUnavailableError(`${described} (${refusalHint()})`);
   }
   if (status >= 500) {
     return new SourceResolverUnavailableError(described);
   }
   return new Error(described);
+}
+
+/**
+ * refusalHint explains a refusal in terms of the key this run sent.
+ *
+ * Every token lookup goes through this service since the Feral File indexer
+ * was removed, so a refusal now stops `build` and `enrich` as well as `find`.
+ * A run that sent no key (a build from source, which carries none) is told
+ * how to supply one; a run that sent one is told it was refused, since only
+ * the service owner can fix that. 429 is a rate limit, not a key problem, but
+ * a key still decides which limit applies, so the same hint holds.
+ *
+ * @returns A parenthetical for the refusal message
+ */
+function refusalHint(): string {
+  if (!sourceResolverKey()) {
+    return (
+      'no client key was sent: this ff-cli carries none, as a build from source does. ' +
+      'Set FF_SOURCE_RESOLVER_API_KEY, or install the published release'
+    );
+  }
+  return "it refused this ff-cli's key";
 }
 
 /** ServiceResponse is a 2xx body with the headers it came with. */

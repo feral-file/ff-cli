@@ -2,13 +2,13 @@
  * Token item construction shared by every token source.
  *
  * This module turns a StandardToken, the vendor-neutral token shape, into a
- * DP-1 playlist item. It used to live inside nft-indexer.js, which meant the
- * item id, provenance, inline manifest and timing rules would have been
- * deleted along with the ff-indexer-v2 client if Raster replaces it
- * (feral-file#3576). Keeping them here, with no knowledge of any vendor, is
- * what lets two providers emit byte-identical items for the same token: the
- * indexer provider and the Raster provider both map their rows to
- * a StandardToken and hand it to convertToDP1Item.
+ * DP-1 playlist item. It was moved out of the ff-indexer-v2 client so the
+ * item id, provenance, inline manifest and timing rules would outlive that
+ * client, which they did: the indexer was removed when Feral File shut it
+ * down, and its items and Raster's carry the same ids for the same token.
+ * Keeping these rules here, with no knowledge of any vendor, is what lets a
+ * future provider emit byte-identical items: it maps its rows to a
+ * StandardToken and hands it to convertToDP1Item, as the Raster provider does.
  *
  * Invariants that must not change without a migration of existing playlists:
  *   - the item id is sha256(`${contractAddress}-${tokenId}`) formatted as a
@@ -117,7 +117,7 @@ export function detectTokenStandard(chain: string, contractAddress: string): str
 }
 
 /**
- * CID_STANDARDS are the token standards the indexer keys CIDs on and DP-1
+ * CID_STANDARDS are the token standards a token CID is keyed on and DP-1
  * `provenance.contract.standard` accepts from this CLI. A standard outside
  * this set, asserted by a caller or arriving on a row, says nothing the key
  * can carry, so detection decides instead.
@@ -225,20 +225,6 @@ export function resolveDp1Chain(token: Pick<StandardToken, 'caip2Chain' | 'chain
 }
 
 /**
- * extractArtistName returns the first artist's name from an artists array, or ''.
- *
- * @param artists - Array of artist objects with a name
- * @returns Artist name or empty string
- */
-export function extractArtistName(artists: unknown): string {
-  if (!Array.isArray(artists) || artists.length === 0) {
-    return '';
-  }
-  const first = artists[0] as { name?: unknown } | undefined;
-  return typeof first?.name === 'string' ? first.name : '';
-}
-
-/**
  * isUsableSourceUrl reports whether a media URL can be a DP-1 item source.
  *
  * Data URIs are refused because the FF1 display path cannot load them and
@@ -261,66 +247,6 @@ export function isUsableSourceUrl(url: unknown): url is string {
   return true;
 }
 
-/** MediaAssetRow is the indexer's `media_assets` row shape, kept for getBestMediaUrl. */
-export interface MediaAssetRow {
-  source_url?: string | null;
-  variants?: Record<string, unknown> | null;
-}
-
-/** DisplayFields is the subset of a provider's presentation block getBestMediaUrl reads. */
-export interface DisplayFields {
-  animation_url?: string | null;
-  image_url?: string | null;
-}
-
-/**
- * getBestMediaUrl picks a DP-1 usable URL from a `display` block and asset rows.
- *
- * Order: display.animation_url, transcoded asset URLs (source + variants),
- * display.image_url. The thumbnail is always `display.image_url`, the field
- * reserved for a still.
- *
- * @param display - Merged presentation block
- * @param mediaAssets - Transcoded asset rows
- * @returns Object with url and thumbnail properties
- */
-export function getBestMediaUrl(
-  display: DisplayFields = {},
-  mediaAssets: MediaAssetRow[] = []
-): { url: string; thumbnail: string } {
-  const urlsFromAssets: unknown[] = [];
-  for (const asset of Array.isArray(mediaAssets) ? mediaAssets : []) {
-    if (asset?.source_url) {
-      urlsFromAssets.push(asset.source_url);
-    }
-    const v = asset?.variants;
-    if (v && typeof v === 'object') {
-      for (const val of Object.values(v)) {
-        if (typeof val === 'string') {
-          urlsFromAssets.push(val);
-        }
-      }
-    }
-  }
-
-  const candidates = [display?.animation_url, ...urlsFromAssets, display?.image_url];
-
-  for (const candidate of candidates) {
-    if (isUsableSourceUrl(candidate)) {
-      return {
-        url: candidate,
-        thumbnail: display?.image_url || '',
-      };
-    }
-  }
-
-  const imageUrl = display?.image_url || '';
-  return {
-    url: imageUrl,
-    thumbnail: imageUrl,
-  };
-}
-
 /**
  * tokenChainId names the token's network for `provenance.contract.chainId`.
  *
@@ -337,8 +263,9 @@ export function tokenChainId(
  * itemIdFor derives the deterministic DP-1 item id for a token coordinate.
  *
  * sha256 of `${contractAddress}-${tokenId}` formatted UUID-style. This is a
- * cross-vendor contract: a playlist built from the indexer and one built from
- * Raster must carry the same id for the same token.
+ * cross-vendor contract: playlists built from the retired Feral File indexer
+ * carry these ids, and one built from Raster (or any later provider) must
+ * carry the same id for the same token.
  *
  * A token is identified by its network as well as its address and token id
  * (DP-1 v1.2.0 §6). Ethereum and Tezos mainnet keep the bare formula, because

@@ -27,7 +27,7 @@ const {
   validateDP1Playlist,
   buildDP1Playlist,
 } = require('../src/utilities/playlist-builder.js');
-const nftIndexer = require('../src/utilities/nft-indexer');
+const tokenItem = require('../src/utilities/token-item');
 
 /** Minimal token info in the standard format both converters consume. */
 function tokenInfo(
@@ -224,7 +224,7 @@ describe('item builders honor auto timing', () => {
     assert.equal(item.duration, 30);
   });
 
-  test('convertTokenToDP1ItemSingle: video token (indexer MIME) → natural length', () => {
+  test('convertTokenToDP1ItemSingle: video token (token-source MIME) → natural length', () => {
     const item = convertTokenToDP1ItemSingle(
       tokenInfo({ mimeType: 'video/mp4', animationUrl: 'https://example.com/chapter-1.mp4' })
     );
@@ -248,7 +248,7 @@ describe('item builders honor auto timing', () => {
 
   test('convertTokenToDP1ItemSingle: a dynamic item carries the still in the manifest, not ref', () => {
     // `ref` is a URI to an external Ref Manifest. The old branch pointed it at
-    // `token.image.url`, which on the indexer path is getBestMediaUrl's pick —
+    // `token.image.url`, which a token source fills with its source pick —
     // animation-first — so it resolved to the animation URL and merely
     // duplicated `source`. The still image is `image.thumbnail`, and it belongs
     // in the manifest. If this fails, that branch came back.
@@ -265,28 +265,28 @@ describe('item builders honor auto timing', () => {
     });
   });
 
-  test('convertTokenToDP1ItemSingle: indexer-shaped dynamic token never duplicates source into ref', () => {
-    // Regression pin for the value trace: mapIndexerDataToStandardFormat puts
-    // the animation URL in image.url and the still in image.thumbnail, so the
-    // old `ref` branch produced ref === source.
-    const std = nftIndexer.mapIndexerDataToStandardFormat(
-      {
-        contract_address: '0xabc0000000000000000000000000000000000001',
-        token_number: '1',
-        current_owner: null,
-        burned: false,
-        display: {
-          name: 'Dynamic work',
-          description: 'An essay in motion.',
-          mime_type: 'video/mp4',
-          image_url: 'https://example.com/still.png',
-          animation_url: 'https://example.com/animation.mp4',
-          artists: [{ name: 'Ada' }],
+  test('convertTokenToDP1ItemSingle: a token-source dynamic token never duplicates source into ref', () => {
+    // Regression pin for the value trace: a token source puts the animation
+    // URL in image.url and the still in image.thumbnail, so the old `ref`
+    // branch produced ref === source.
+    const std = {
+      success: true,
+      token: {
+        chain: 'ethereum',
+        contractAddress: '0xabc0000000000000000000000000000000000001',
+        tokenId: '1',
+        standard: 'erc721',
+        name: 'Dynamic work',
+        description: 'An essay in motion.',
+        metadata: { artistName: 'Ada' },
+        image: {
+          url: 'https://example.com/animation.mp4',
+          mimeType: 'video/mp4',
+          thumbnail: 'https://example.com/still.png',
         },
-        media_assets: [],
+        animation_url: 'https://example.com/animation.mp4',
       },
-      'ethereum'
-    );
+    };
     assert.equal(std.token.image.url, 'https://example.com/animation.mp4');
     assert.equal(std.token.image.thumbnail, 'https://example.com/still.png');
 
@@ -298,17 +298,17 @@ describe('item builders honor auto timing', () => {
     });
   });
 
-  test('nft-indexer convertToDP1Item: video token → natural length, explicit wins', () => {
+  test('token-item convertToDP1Item: video token → natural length, explicit wins', () => {
     const video = tokenInfo({
       mimeType: 'video/mp4',
       animationUrl: 'https://example.com/chapter-1.mp4',
     });
-    const auto = nftIndexer.convertToDP1Item(video);
+    const auto = tokenItem.convertToDP1Item(video);
     assert.equal(auto.success, true);
     assert.equal('duration' in auto.item, false);
     assert.equal(auto.item.display.loop, false);
 
-    const explicit = nftIndexer.convertToDP1Item(video, 30);
+    const explicit = tokenItem.convertToDP1Item(video, 30);
     assert.equal(explicit.item.duration, 30);
   });
 });
@@ -381,11 +381,11 @@ describe('playlist-level conformance', () => {
     assert.equal(fromBuilder.provenance.type, 'onChain');
     assert.doesNotThrow(() => ValidatePlaylistItem(fromBuilder));
 
-    const fromIndexer = nftIndexer.convertToDP1Item(tokenInfo());
-    assert.equal(fromIndexer.success, true);
-    assert.equal(fromIndexer.item.created, undefined);
-    assert.equal(fromIndexer.item.display.background, '#111111');
-    assert.doesNotThrow(() => ValidatePlaylistItem(fromIndexer.item));
+    const fromTokenItem = tokenItem.convertToDP1Item(tokenInfo());
+    assert.equal(fromTokenItem.success, true);
+    assert.equal(fromTokenItem.item.created, undefined);
+    assert.equal(fromTokenItem.item.display.background, '#111111');
+    assert.doesNotThrow(() => ValidatePlaylistItem(fromTokenItem.item));
   });
 
   test('both converters emit schema-valid items when an inline manifest is present', () => {
@@ -405,10 +405,10 @@ describe('playlist-level conformance', () => {
     assert.equal(fromBuilder.inlineManifest.metadata.description, 'An essay in motion.');
     assert.doesNotThrow(() => ValidatePlaylistItem(fromBuilder));
 
-    const fromIndexer = nftIndexer.convertToDP1Item(rich);
-    assert.equal(fromIndexer.success, true);
-    assert.deepEqual(fromIndexer.item.inlineManifest.metadata.artists, [{ name: 'Larva Labs' }]);
-    assert.doesNotThrow(() => ValidatePlaylistItem(fromIndexer.item));
+    const fromTokenItem = tokenItem.convertToDP1Item(rich);
+    assert.equal(fromTokenItem.success, true);
+    assert.deepEqual(fromTokenItem.item.inlineManifest.metadata.artists, [{ name: 'Larva Labs' }]);
+    assert.doesNotThrow(() => ValidatePlaylistItem(fromTokenItem.item));
   });
 
   test('buildDP1Playlist validates a playlist whose items carry inline manifests', async () => {

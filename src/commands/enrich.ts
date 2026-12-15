@@ -6,7 +6,7 @@ import { dirname, basename, join } from 'path';
 import {
   enrichPlaylistManifests,
   type Dp1Playlist,
-  type IndexerItem,
+  type LookupItem,
   type SkippedItem,
   type TokenLookup,
 } from '../utilities/enrich-playlist';
@@ -88,8 +88,8 @@ export interface AtomicWriteFs {
  * disk.
  *
  * The default destination is the input file, and a plain write truncates it
- * first. Enrichment runs after a network lookup that can be slow (minutes on
- * the indexer, which warms unseen tokens), so the window between truncation and a complete write is a
+ * first. Enrichment runs after a network lookup that can be slow, so the window between truncation
+ * and a complete write is a
  * window in which an interruption, a full disk, or an I/O error leaves the
  * curator with an empty or half-written playlist and no copy of what they had.
  * A rename within the same directory is atomic, so the original file survives
@@ -467,7 +467,7 @@ export const enrichCommand = new Command('enrich')
         const results = await source.resolveTokens(tokens, { onProgress: onProgressCallback });
         return results
           .filter(isResolved)
-          .map((result) => ({ ...(result.item as IndexerItem), still: result.still }));
+          .map((result) => ({ ...(result.item as LookupItem), still: result.still }));
       };
 
       const result = await enrichPlaylistManifests(playlist, lookup, {

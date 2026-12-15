@@ -18,7 +18,7 @@
     "role": "curator",
     "curatorName": "YOUR_CURATOR_NAME"
   },
-  "tokenSource": "indexer",
+  "tokenSource": "raster",
   "ipfsGateways": {
     "feralFile": "https://ipfs.feralfile.com/ipfs/",
     "default": "https://ipfs.filebase.io/ipfs/"

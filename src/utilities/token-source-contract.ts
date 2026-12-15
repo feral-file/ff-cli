@@ -3,10 +3,11 @@
  * services that answer "which token is this, and what does it display".
  *
  * Commands (`find`, `build`, `enrich`) depend on this contract only. Each
- * vendor is one provider module that implements it: token-source-indexer.ts
- * (the default) and token-source-raster.ts (opt-in, feral-file#3576).
- * A future art-catalog-service adapter would be a third provider, and nothing
- * outside token-source.ts would change.
+ * vendor is one provider module that implements it; token-source-raster.ts is
+ * the only one since the Feral File indexer was removed. A future
+ * art-catalog-service adapter would be another provider, and nothing outside
+ * token-source.ts would change. listTokensByContract stays in the contract
+ * although Raster cannot answer it, so such a provider can.
  *
  * Kept free of provider imports so providers can import it without a cycle;
  * the factory that chooses a provider lives in token-source.ts.

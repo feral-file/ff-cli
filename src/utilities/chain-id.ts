@@ -24,8 +24,9 @@ export const ETHEREUM_MAINNET = 'eip155:1';
 
 /**
  * TEZOS_MAINNET is the CAIP-2 chain id of Tezos mainnet: `tezos:` and the
- * network's own chain id. ff-indexer-v2 rows say `tezos:mainnet`, an alias
- * CAIP-2 does not define and the DP-1 schema refuses; see normalizeChainId.
+ * network's own chain id. The retired ff-indexer-v2 wrote `tezos:mainnet`, an
+ * alias CAIP-2 does not define and the DP-1 schema refuses, and playlists
+ * built from it may still carry it; see normalizeChainId.
  */
 export const TEZOS_MAINNET = 'tezos:NetXdQprcVkpaWU';
 

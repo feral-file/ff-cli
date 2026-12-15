@@ -25,7 +25,7 @@ import { hiddenAliasHelp } from './helpers/hidden-alias-help';
  *
  * `display` casts an exact source it can send as it is (a playlist file, a
  * hosted playlist URL, or a direct media/web URL). A marketplace URL, on-chain
- * coordinates, or a wallet address must be *resolved* through the indexer
+ * coordinates, or a wallet address must be *resolved* through the token source
  * first — that is `find`'s job. Returns a label for those inputs so `display`
  * can redirect the user instead of silently wrapping, say, an Art Blocks
  * collection *page* as a web item. Returns null for anything `display` should
@@ -198,7 +198,7 @@ export const displayCommand = new Command('display')
  * inputs go to `find`, everything else loads as a playlist or wraps as media.
  *
  * `display` casts an exact source as it is. A marketplace URL / on-chain coords /
- * wallet must be resolved through the indexer first, so it redirects to `find`
+ * wallet must be resolved through the token source first, so it redirects to `find`
  * rather than silently wrapping the *page* as a web item. Exception: a
  * discovery-classified URL that actually serves a DP-1 playlist document (the
  * discovery parser claims whole hosts, catching feed playlist URLs) displays

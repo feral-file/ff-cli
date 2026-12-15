@@ -11,11 +11,19 @@
  * link so `find` still builds that token when the service is unavailable.
  *
  * Degrade rule (feral-file#3612, generalized from Raster to the service):
- * when the service cannot serve the run, a token link or coordinate builds a
- * one-item playlist through the token source and a wallet address lists its
- * holdings through the indexer. An input only the service can resolve (a
- * series page, a raster.art link, a collection) fails with a message saying
- * the service is not answering.
+ * when a discovery route of the service cannot serve the run, a token link or
+ * coordinate builds a one-item playlist through the token source and a wallet
+ * address lists its holdings through the token source. An input only the
+ * service can resolve (a series page, a raster.art link, a collection) fails
+ * with a message saying the service is not answering.
+ *
+ * The Raster token source reads through the same service, so the degrade no
+ * longer routes around the service as a whole: it routes around the one
+ * discovery route that failed (`/work`, `/series`, `/raster/artist-works`,
+ * often a transient upstream 502 from Raster or a marketplace), and the token
+ * route may still answer. When the service refuses this client outright, the
+ * token source fails the same way and its error is what the user sees. The
+ * messages below therefore say "falling back", never "without the service".
  */
 
 import chalk from 'chalk';
@@ -229,9 +237,7 @@ function degradeOrFail(error: Error, local: TokenCoords | null): ResolvedTarget 
     );
   }
   console.log(chalk.yellow(`  ${error.message}`));
-  console.log(
-    chalk.dim('  Continuing without the source resolver — building a one-item playlist.')
-  );
+  console.log(chalk.dim('  Falling back to a one-item playlist of the token.'));
   return { kind: 'single', coords: local, degraded: true, notes: [] };
 }
 
@@ -321,8 +327,8 @@ async function resolvePageTokens(
  * Raster says owns the address, or the wallet's holdings when no artist claims
  * it.
  *
- * The service being unavailable falls back to the holdings listing, which the
- * token source answers without the service by default. An artist's address
+ * The artist lookup being unavailable falls back to the holdings listing,
+ * which the token source answers through its own route. An artist's address
  * then yields what the wallet holds rather than the artist's works: a
  * narrower answer, but a playlist to display instead of an exit 1.
  *
@@ -346,9 +352,7 @@ async function resolveAddress(address: string, skipPrompt: boolean): Promise<Res
       throw error;
     }
     console.log(chalk.yellow(`  ${(error as Error).message}`));
-    console.log(
-      chalk.dim("  Continuing without the source resolver — listing the wallet's holdings.")
-    );
+    console.log(chalk.dim("  Falling back to listing the wallet's holdings."));
     return wallet;
   }
   if (catalog.length === 0) {
@@ -426,9 +430,7 @@ export async function fetchSeriesTokens(
       throw error;
     }
     console.log(chalk.yellow(`  ${(error as Error).message}`));
-    console.log(
-      chalk.dim('  Continuing without the source resolver — building from the input alone.')
-    );
+    console.log(chalk.dim('  Falling back to building from the input alone.'));
     return null;
   }
 }

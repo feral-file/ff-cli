@@ -16,8 +16,7 @@ import {
   isResolved,
 } from '../src/utilities/token-source-contract';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const nftIndexer = require('../src/utilities/nft-indexer');
+import { convertToDP1Item } from '../src/utilities/token-item';
 
 type FetchFn = typeof fetch;
 
@@ -192,7 +191,7 @@ describe('Raster field mapping', () => {
     assert.equal(image.thumbnail, '');
   });
 
-  test('EVM addresses are checksummed so item ids match the indexer path', () => {
+  test('EVM addresses are checksummed so item ids match published playlists', () => {
     const mapped = rasterTokenToStandardToken(fidenza(), gateways);
     assert.equal(mapped.token?.contractAddress, '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270');
   });
@@ -235,32 +234,37 @@ describe('Raster field mapping', () => {
   });
 });
 
-describe('item parity with the indexer path', () => {
+describe('item parity with playlists built from the retired indexer', () => {
   test('Fidenza #629 yields the same id, provenance, title, source, and timing', () => {
-    // The indexer row for the same token, as indexer.feralfile.com returned it.
-    const indexerRow = {
-      contract_address: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
-      token_number: '78000629',
-      chain: 'eip155:1',
-      standard: 'erc721',
-      display: {
-        name: 'Fidenza #629',
-        mime_type: 'text/html; charset=UTF-8',
-        image_url: 'https://media-proxy.artblocks.io/1/0xa7d8/78000629.png',
-        animation_url:
-          'https://generator.artblocks.io/1/0xa7d8d9ef8d8ce8992df33d8b8cf4aebabd5bd270/78000629',
-        artists: [{ name: 'Tyler Hobbs' }],
+    // Golden fields captured from the Feral File indexer path (ff-indexer-v2)
+    // for the same token before that client was removed. Playlists already
+    // published carry these ids, so a Raster-built item must match them; a
+    // change here breaks every consumer keying on item id.
+    const fromIndexer: Record<string, unknown> = {
+      id: '3a921893-34f0-cfdb-76de-5cd0d1a9f768',
+      title: 'Fidenza #629',
+      source:
+        'https://generator.artblocks.io/1/0xa7d8d9ef8d8ce8992df33d8b8cf4aebabd5bd270/78000629',
+      provenance: {
+        type: 'onChain',
+        contract: {
+          chain: 'evm',
+          standard: 'erc721',
+          address: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
+          tokenId: '78000629',
+          chainId: 'eip155:1',
+        },
       },
-      media_assets: [{ source_url: 'https://media-proxy.artblocks.io/x.png' }],
+      duration: 60,
+      display: { scaling: 'fit', margin: 0, background: '#111111' },
+      license: 'open',
     };
-    const fromIndexer = nftIndexer.convertToDP1Item(
-      nftIndexer.mapIndexerDataToStandardFormat(indexerRow, 'ethereum')
-    ).item;
-    const fromRaster = nftIndexer.convertToDP1Item(
-      rasterTokenToStandardToken(fidenza(), gateways)
-    ).item;
+    const fromRaster = convertToDP1Item(rasterTokenToStandardToken(fidenza(), gateways))
+      .item as unknown as Record<string, unknown> & {
+      inlineManifest: { metadata: { artists: Array<{ name: string }> } };
+    };
 
-    for (const key of ['id', 'title', 'source', 'provenance', 'duration', 'display', 'license']) {
+    for (const key of Object.keys(fromIndexer)) {
       assert.deepEqual(fromRaster[key], fromIndexer[key], `field ${key} differs`);
     }
     assert.equal(fromRaster.inlineManifest.metadata.artists[0].name, 'Tyler Hobbs');

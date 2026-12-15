@@ -1,12 +1,14 @@
 /**
- * Raster token source: the opt-in provider under evaluation (feral-file#3576).
+ * Raster token source: the default and only provider (feral-file#3576; the
+ * Feral File indexer it was evaluated against was removed when it was shut down).
  *
  * Reads Raster's token records through ff-source-resolver-service, which
  * holds Raster's API key and is the only thing that talks to Raster
  * (`POST /raster/tokens`, `GET /raster/tokens-owned`; Raster's own field
- * names). Each record is mapped to the vendor-neutral StandardToken, which token-item.ts turns into a DP-1 item
- * with the same code the indexer path uses. Item ids, provenance, inline
- * manifests and timing therefore come out identical in shape to the indexer's.
+ * names). Each record is mapped to the vendor-neutral StandardToken, which
+ * token-item.ts turns into a DP-1 item. Item ids, provenance, inline manifests
+ * and timing come out identical in shape to the items the retired indexer
+ * built, so playlists built before and after the switch agree.
  *
  * Networks: Ethereum and Tezos mainnet, and every other network the service
  * lists at `GET /raster/chains` (Base, Arbitrum One, …). The list is read from
@@ -52,11 +54,11 @@ import {
 } from './token-source-contract';
 
 /**
- * IndexerChain is a token's chain family in the client vocabulary. Every EVM
- * network is `ethereum`, as on the indexer path (chainOfContract); the network
+ * TokenChain is a token's chain family in the client vocabulary. Every EVM
+ * network is `ethereum`, as it always was in ff-cli items; the network
  * itself travels in StandardToken.caip2Chain.
  */
-export type IndexerChain = 'ethereum' | 'tezos';
+export type TokenChain = 'ethereum' | 'tezos';
 
 /** RasterArtist is an artist as embedded on a Raster token or artwork. */
 export interface RasterArtist {
@@ -115,7 +117,7 @@ const EVM_NETWORK = /^eip155:[1-9][0-9]*$/;
  * function's: a row on an EVM network only ever arrives because the service
  * looked it up or listed it.
  */
-function chainOfNetwork(chainId: string): IndexerChain | null {
+function chainOfNetwork(chainId: string): TokenChain | null {
   if (chainId === TEZOS_MAINNET) {
     return 'tezos';
   }
@@ -190,7 +192,7 @@ export function rasterTokenName(token: RasterToken): string {
  * written into the playlist. `previewType` describes how Raster encoded the
  * preview, not the work (a web app's preview is an image), so it is consulted
  * only when it says video. Empty means unknown, and the URL extension decides,
- * which is the indexer path's behaviour for extensionless URLs too.
+ * as for any extensionless URL.
  */
 export function rasterTimingMime(media: RasterMedia | null): string {
   switch ((media?.contentType ?? '').toLowerCase()) {
@@ -222,14 +224,15 @@ export function rasterTimingMime(media: RasterMedia | null): string {
 const RASTER_STILL = '';
 
 /**
- * canonicalContract returns the address as the indexer recorded it.
+ * canonicalContract returns the address in the form item ids were built from.
  *
- * Raster lowercases EVM addresses; the indexer returned them checksummed, and
- * the DP-1 item id is sha256 of the address. Checksumming keeps ids and
+ * Raster lowercases EVM addresses; the retired indexer returned them
+ * checksummed, and the DP-1 item id is sha256 of the address, so every
+ * published id was built from that form. Checksumming keeps ids and
  * provenance identical across vendors. Tezos addresses are case-sensitive
  * Base58 and Raster keeps them as written.
  */
-function canonicalContract(chain: IndexerChain, address: string): string {
+function canonicalContract(chain: TokenChain, address: string): string {
   if (chain !== 'ethereum') {
     return address;
   }
@@ -340,8 +343,8 @@ function coordinateOf(tokenData: TokenData, token: RasterToken): TokenCoordinate
  * networkOfCoordinate names the network a coordinate is on, or null.
  *
  * The address prefix outranks the caller's chain name: `KT…` is Tezos
- * mainnet whatever the caller said, mirroring the auto-correction the indexer
- * path applied. A `0x…` address is on the EVM network the chain names: a
+ * mainnet whatever the caller said, mirroring the auto-correction ff-cli has
+ * always applied. A `0x…` address is on the EVM network the chain names: a
  * client name (`ethereum`, `base`, `arbitrum`, … see chain-id.ts) or a CAIP-2
  * id (`eip155:8453`). `eth` and `evm` read as Ethereum mainnet, as they always
  * have here. Whether the service looks that network up is checked separately
@@ -428,7 +431,7 @@ function refFor(coord: TokenCoordinate): RasterTokenRef {
   const contract = coord.contractAddress.trim();
   const tokenId = String(coord.tokenId).trim();
   if (isMainnet(network)) {
-    return { chain: chainOfNetwork(network) as IndexerChain, contract, tokenId };
+    return { chain: chainOfNetwork(network) as TokenChain, contract, tokenId };
   }
   return { chainId: network, contract, tokenId };
 }
@@ -560,7 +563,7 @@ function memoizedServiceNetworks(): ServiceNetworks {
  * createRasterTokenSource builds the Raster provider.
  *
  * Batches run one after another: 40 tokens per request already turns the
- * ff-cli#132 case (43 tokens, ~10 minutes on the indexer) into two requests,
+ * ff-cli#132 case (43 tokens, ~10 minutes on the retired indexer) into two requests,
  * and sequential batches keep load on the service and on Raster predictable.
  *
  * @param gateways - Resolved IPFS gateways from config

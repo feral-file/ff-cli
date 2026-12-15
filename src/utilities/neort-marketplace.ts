@@ -3,7 +3,7 @@
  *
  * Neort is an off-chain platform for code-based / generative art. Pieces are
  * referenced by an opaque id (e.g. `ce3lvgkn70rlpj69ccc0`) and do NOT have
- * on-chain coordinates, so the find flow bypasses Raster + FF indexer for
+ * on-chain coordinates, so the find flow bypasses the Raster token source for
  * Neort items and builds the DP-1 entry directly from Neort's API response
  * using the off-chain `provenance.offChainURI` shape.
  *

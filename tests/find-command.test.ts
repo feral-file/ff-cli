@@ -9,9 +9,9 @@
  * degrade when the service is unavailable, collection pages read through
  * `/tokens`, and the zero-supported-tokens failure exit.
  *
- * All prompts are answered "n", or bypassed with --output. Both the service
- * and the FF indexer client are pointed at local mocks (SOURCE_RESOLVER_URL,
- * INDEXER_API_URL), so the suite is hermetic: no test reaches a network
+ * All prompts are answered "n", or bypassed with --output. The service is a
+ * local mock (SOURCE_RESOLVER_URL), and the Raster token source reads through
+ * the same service, so the suite is hermetic: no test reaches a network
  * service, and none depends on how fast one answers.
  */
 
@@ -28,8 +28,6 @@ const projectRoot = resolve(__dirname, '..');
 // limitations in spawn (Node refuses to execute .bat/.cmd without shell).
 const tsxCli = resolve(projectRoot, 'node_modules/tsx/dist/cli.mjs');
 const cliEntry = resolve(projectRoot, 'index.ts');
-
-type GraphQLHandler = (query: string, variables: Record<string, unknown>) => unknown;
 
 /** ServiceCall is one request the mock source resolver received. */
 interface ServiceCall {
@@ -51,19 +49,6 @@ let server: Server;
 let serverUrl: string;
 let handler: ServiceHandler;
 let serviceCalls: ServiceCall[] = [];
-
-// The FF indexer client gets its own server, speaking the indexer's GraphQL.
-let indexerServer: Server;
-let indexerUrl: string;
-/**
- * Operations the indexer mock was asked for, per test, tagged with the token
- * they concern. getNFTTokenInfoBatch runs both token workflows concurrently
- * under Promise.all, so there is no meaningful global ordering between them —
- * only each token's own lifecycle is ordered.
- */
-let indexerOps: { op: string; token: string }[] = [];
-/** Job id handed out per token at enqueue, so a poll can be attributed back. */
-const jobIds = new Map<number, string>();
 
 const VALID_ETH_CONTRACT = '0xababababab20053426ad1c782de9ea8444358070';
 
@@ -110,88 +95,10 @@ before(async () => {
     throw new Error('mock source resolver did not bind to a port');
   }
   serverUrl = `http://127.0.0.1:${address.port}`;
-
-  // Speaks the indexer's actual GraphQL contract, per operation, and REJECTS
-  // anything else. A permissive fallback is what let the previous version pass
-  // without proving anything: it answered every unrecognized operation with an
-  // empty token envelope, so a client regression (consuming `jobId` instead of
-  // the real `job_id`, say) still produced "2/2 tokens indexed" and the same
-  // "no tokens could be indexed" exit. Rejecting the unexpected is what makes
-  // the recorded sequence below evidence rather than decoration.
-  //
-  // The empty token list is deliberate: the run completes the whole
-  // enqueue -> poll -> query path and then exits on "no tokens could be
-  // indexed", which is a determinate outcome the test can assert.
-  indexerServer = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      const { query, variables } = JSON.parse(body || '{}') as {
-        query?: string;
-        variables?: Record<string, unknown>;
-      };
-      res.setHeader('Content-Type', 'application/json');
-
-      // A token CID ends in :<tokenId>, which is what tells the two concurrent
-      // workflows apart. jobStatus carries only a job_id, so enqueue hands out
-      // one id per token and this maps it back.
-      const tokenOf = (cid: string): string => {
-        const parts = cid.split(':');
-        return parts[parts.length - 1] || 'unknown';
-      };
-      // The mutation passes token_cids as a GraphQL variable; the tokens query
-      // interpolates them into the query text instead (buildTokensListQuery is
-      // documented as "inline arguments, no variables"). Both carriages have to
-      // be read, or half the lifecycle goes untagged.
-      const cidFromVariables = (value: unknown): string =>
-        tokenOf(Array.isArray(value) ? String(value[0] ?? '') : String(value ?? ''));
-      const cidFromQuery = (text: string): string => {
-        const match = /token_cids:\s*\[\s*"([^"]+)"/.exec(text);
-        return match ? tokenOf(match[1]) : 'unknown';
-      };
-
-      if (query?.includes('triggerTokenIndexing')) {
-        const token = cidFromVariables(variables?.token_cids);
-        const jobId = jobIds.size + 1;
-        jobIds.set(jobId, token);
-        indexerOps.push({ op: 'enqueue', token });
-        res.end(JSON.stringify({ data: { triggerTokenIndexing: { job_id: jobId } } }));
-        return;
-      }
-      if (query?.includes('jobStatus')) {
-        const jobId = Number(variables?.job_id);
-        indexerOps.push({ op: 'jobStatus', token: jobIds.get(jobId) ?? 'unknown' });
-        res.end(JSON.stringify({ data: { jobStatus: { status: 'completed', last_error: null } } }));
-        return;
-      }
-      if (indexerOwnerHandler && query?.includes('owners:')) {
-        res.end(JSON.stringify(indexerOwnerHandler(query, {})));
-        return;
-      }
-      if (query?.includes('tokens')) {
-        indexerOps.push({ op: 'tokens', token: cidFromQuery(query) });
-        res.end(JSON.stringify({ data: { tokens: { items: [], total: 0 } } }));
-        return;
-      }
-      indexerOps.push({ op: 'UNEXPECTED', token: 'unknown' });
-      res.statusCode = 400;
-      res.end(JSON.stringify({ errors: [{ message: 'mock: unexpected indexer operation' }] }));
-    });
-  });
-
-  await new Promise<void>((resolveListen) => {
-    indexerServer.listen(0, '127.0.0.1', resolveListen);
-  });
-  const indexerAddress = indexerServer.address();
-  if (indexerAddress === null || typeof indexerAddress === 'string') {
-    throw new Error('mock indexer server did not bind to a port');
-  }
-  indexerUrl = `http://127.0.0.1:${indexerAddress.port}/graphql`;
 });
 
 after(() => {
   server.close();
-  indexerServer.close();
 });
 
 let destroyResponseBody = false;
@@ -199,7 +106,6 @@ let destroyResponseBody = false;
 let refusal: (ServiceAnswer & { status: number }) | null = null;
 /** When set, only routes whose path matches are refused. */
 let refuseOnly: RegExp | null = null;
-let indexerOwnerHandler: GraphQLHandler | undefined;
 
 /** UNAUTHORIZED is how the service refuses a missing or wrong client key. */
 const UNAUTHORIZED = {
@@ -216,9 +122,6 @@ beforeEach(() => {
   destroyResponseBody = false;
   refusal = null;
   refuseOnly = null;
-  indexerOps = [];
-  indexerOwnerHandler = undefined;
-  jobIds.clear();
 });
 
 interface RunResult {
@@ -233,10 +136,8 @@ interface RunResult {
  *
  * `stdin` is written to the child's stdin and closed (prompt answers).
  *
- * Every run completes on its own: both GraphQL clients are pointed at local
- * mocks, so there is no network call to cut short. The harness used to take a
- * `killOn` regex and SIGKILL the child mid-run to stop it reaching the real
- * indexer; that raced the network and is gone.
+ * Every run completes on its own: the service is a local mock, so there is no
+ * network call to cut short.
  */
 function runFind(
   args: string[],
@@ -250,11 +151,6 @@ function runFind(
         ...process.env,
         SOURCE_RESOLVER_URL: serverUrl,
         FF_SOURCE_RESOLVER_API_KEY: 'test-client-key',
-        // Without these the run reaches the real indexer once it passes the
-        // prompt, and polls it for POLLING_TIMEOUT_MS (60s). The override is
-        // gated on NODE_ENV so it cannot become ambient configuration.
-        NODE_ENV: 'test',
-        INDEXER_API_URL: indexerUrl,
         FORCE_COLOR: '0',
         ...options.env,
       },
@@ -429,48 +325,50 @@ function withoutNodeDeprecations(stderr: string): string {
 
 describe('find command — wallet addresses', () => {
   test('an unclaimed address falls back to an owner lookup', async () => {
-    handler = () => ({ body: { artists: [] } });
+    handler = (call) =>
+      call.path === '/raster/artists'
+        ? { body: { artists: [] } }
+        : { body: { tokens: [], next: '', skipped: 0 } };
     const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json']);
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /No playable tokens found in wallet/);
-    assert.deepEqual(paths(), ['/raster/artists']);
+    assert.match(result.stderr, /No playable tokens found in wallet .* via raster/);
+    assert.deepEqual(paths(), ['/raster/artists', '/raster/tokens-owned']);
     assert.equal(serviceCalls[0].query.get('address'), VALID_ETH_CONTRACT);
-    assert.equal(indexerOps.length, 1);
-    assert.equal(indexerOps[0].op, 'tokens');
   });
 
   test('a failed second wallet page aborts the playlist', async () => {
-    handler = () => ({ body: { artists: [] } });
-    const offsets: number[] = [];
-    indexerOwnerHandler = (query) => {
-      const offset = Number(/offset:\s*(\d+)/.exec(query)?.[1]);
-      offsets.push(offset);
-      if (offset === 50) {
-        return { errors: [{ message: 'second page unavailable' }] };
+    const afters: string[] = [];
+    handler = (call) => {
+      if (call.path === '/raster/artists') {
+        return { body: { artists: [] } };
+      }
+      const after = call.query.get('after') ?? '';
+      afters.push(after);
+      if (after === 'page-2') {
+        return {
+          status: 400,
+          body: { kind: 'error', code: 'INVALID_INPUT', message: 'second page unavailable' },
+        };
       }
       return {
-        data: {
-          tokens: {
-            items: Array.from({ length: 50 }, (_, i) => ({
-              contract_address: VALID_ETH_CONTRACT,
-              token_number: String(i),
-              chain: 'eip155:1',
-              standard: 'erc721',
-              display: { name: `Token ${i}`, image_url: 'https://example.com/token.png' },
-            })),
-            total: 51,
-          },
+        body: {
+          tokens: ['1', '2'].map((id) => ({
+            quantity: 1,
+            lastAcquiredAt: null,
+            token: PLAYABLE_ETH_TOKEN(id),
+          })),
+          next: 'page-2',
         },
       };
     };
-    const result = await runFind([VALID_ETH_CONTRACT, '--limit', '51', '--output', 'wallet.json']);
+    const result = await runFind([VALID_ETH_CONTRACT, '--limit', '3', '--output', 'wallet.json']);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /second page unavailable/);
     assert.doesNotMatch(result.stdout, /Playlist saved/);
-    assert.deepEqual(offsets, [0, 50]);
+    assert.deepEqual(afters, ['', 'page-2']);
   });
 
-  test('owner lookup saves a playlist from the configured Raster source', async () => {
+  test('owner lookup saves a playlist from Raster, the default source', async () => {
     handler = (call) => {
       if (call.path === '/raster/artists') {
         return { body: { artists: [] } };
@@ -487,13 +385,10 @@ describe('find command — wallet addresses', () => {
         },
       };
     };
-    const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json'], {
-      env: { FF_TOKEN_SOURCE: 'raster' },
-    });
+    const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json']);
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /Playlist saved to wallet\.json/);
     assert.match(result.stdout, /1 item\b/);
-    assert.deepEqual(indexerOps, []);
   });
 
   test("an artist's address builds the picked work's series", async () => {
@@ -517,25 +412,25 @@ describe('find command — wallet addresses', () => {
     assert.equal(serviceCalls[2].query.get('slug'), 'test-series');
   });
 
-  test('the service refusing an address lookup lists the wallet through the indexer (feral-file#3612)', async () => {
+  // The token source reads through the same service, so a refusal of this
+  // client stops the wallet listing too. What matters is that the run says
+  // why, rather than claiming the wallet is empty.
+  test('the service refusing this client fails the wallet with the refusal, not "empty"', async () => {
     refusal = UNAUTHORIZED;
     const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json']);
-    // The empty indexer listing ends the run; what matters is that the run got
-    // there instead of dying on the refusal.
+    assert.equal(result.code, 1);
     assert.match(result.stdout, /Feral File source resolver 400 INVALID_INPUT: Unauthorized\./);
-    assert.match(
-      result.stdout,
-      /Continuing without the source resolver — listing the wallet's holdings/
-    );
-    assert.match(result.stderr, /No playable tokens found in wallet/);
-    assert.equal(indexerOps.length, 1);
-    assert.equal(indexerOps[0].op, 'tokens');
+    assert.match(result.stdout, /Falling back to listing the wallet's holdings/);
+    assert.match(result.stderr, /Unauthorized\./);
+    assert.doesNotMatch(result.stderr, /No playable tokens found in wallet/);
+    assert.deepEqual(paths(), ['/raster/artists', '/raster/tokens-owned']);
   });
 
   test('the service failing the artist catalog after naming the artist lists the wallet', async () => {
-    handler = () => ({
-      body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] },
-    });
+    handler = (call) =>
+      call.path === '/raster/artists'
+        ? { body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] } }
+        : { body: { tokens: [], next: '', skipped: 0 } };
     refusal = {
       status: 502,
       body: { kind: 'error', code: 'UPSTREAM_UNAVAILABLE', message: 'api.raster.art 429' },
@@ -543,12 +438,9 @@ describe('find command — wallet addresses', () => {
     refuseOnly = /artist-works/;
     const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json']);
     assert.match(result.stdout, /502 UPSTREAM_UNAVAILABLE: api\.raster\.art 429/);
-    assert.match(
-      result.stdout,
-      /Continuing without the source resolver — listing the wallet's holdings/
-    );
+    assert.match(result.stdout, /Falling back to listing the wallet's holdings/);
     assert.match(result.stderr, /No playable tokens found in wallet/);
-    assert.equal(indexerOps.length, 1);
+    assert.deepEqual(paths(), ['/raster/artists', '/raster/artist-works', '/raster/tokens-owned']);
   });
 });
 
@@ -592,50 +484,36 @@ describe('find command — series flow', () => {
     assert.deepEqual(paths(), ['/work', '/series', '/series']);
   });
 
-  test('--output bypasses the prompt and builds from Raster with no indexer call', async () => {
+  test('--output bypasses the prompt and builds from Raster', async () => {
     handler = (call) => {
       if (call.path === '/work') {
         return workCard({ series: true });
       }
       return call.path === '/series' ? seriesPage(['1', '2']) : rasterTokensFor(call);
     };
-    const result = await runFind([TOKEN_INPUT, '--output', 'out.json'], {
-      env: { FF_TOKEN_SOURCE: 'raster' },
-    });
+    const result = await runFind([TOKEN_INPUT, '--output', 'out.json']);
     assert.doesNotMatch(result.stdout, /Build playlist with/);
     assert.match(result.stdout, /Resolving 2 tokens via Raster/);
     assert.match(result.stdout, /Playlist saved to out\.json/);
     assert.equal(result.code, 0, result.stderr);
-    // The feral-file#3576 done check: building yields items and the request
-    // trace shows no indexer call at all.
-    assert.deepEqual(indexerOps, []);
     // Raster's records come through the service in one batch.
     assert.deepEqual(paths(), ['/work', '/series', '/raster/tokens']);
   });
 
-  test('the default token source is the indexer, with no deprecation warning', async () => {
-    handler = (call) =>
-      call.path === '/work' ? workCard({ series: true }) : seriesPage(['1', '2']);
+  test('the default token source is Raster, with no deprecation warning', async () => {
+    handler = (call) => {
+      if (call.path === '/work') {
+        return workCard({ series: true });
+      }
+      return call.path === '/series' ? seriesPage(['1', '2']) : { body: { tokens: [null, null] } };
+    };
     const result = await runFind([TOKEN_INPUT, '--output', 'out.json']);
     assert.doesNotMatch(withoutNodeDeprecations(result.stderr), /deprecated/i);
-    assert.match(result.stdout, /Resolving 2 tokens via FF indexer/);
-    assert.match(result.stdout, /2\/2 tokens resolved/);
-    assert.match(result.stderr, /No tokens could be resolved via FF indexer/);
+    assert.match(result.stdout, /Resolving 2 tokens via Raster/);
+    assert.match(result.stderr, /No tokens could be resolved via Raster/);
+    assert.match(result.stderr, /Raster has no record of this token/);
     assert.equal(result.code, 1);
-    // What shows the protocol path completed is each token's own lifecycle,
-    // asserted per token because the two workflows run concurrently.
-    assert.ok(
-      !indexerOps.some((entry) => entry.op === 'UNEXPECTED'),
-      'mock saw an operation it does not model'
-    );
-    for (const token of ['1', '2']) {
-      const lifecycle = indexerOps.filter((entry) => entry.token === token).map((e) => e.op);
-      assert.deepEqual(
-        lifecycle,
-        ['tokens', 'enqueue', 'jobStatus', 'tokens'],
-        `token ${token}: looked up, missed, enqueued, polled to terminal, looked up again`
-      );
-    }
+    assert.deepEqual(paths(), ['/work', '/series', '/raster/tokens']);
   });
 
   test('series with only unsupported-chain outputs → clear error, exit 1', async () => {
@@ -695,10 +573,7 @@ describe('find command — series flow', () => {
       const result = await runFind([TOKEN_INPUT], { stdin: 'n\n' });
       assert.equal(result.code, 0, result.stderr);
       assert.match(result.stdout, new RegExp(`Feral File source resolver ${answer.status}`));
-      assert.match(
-        result.stdout,
-        /Continuing without the source resolver — building a one-item playlist/
-      );
+      assert.match(result.stdout, /Falling back to a one-item playlist of the token/);
       assert.doesNotMatch(result.stdout, /No series of distinct works/);
       assert.match(result.stdout, /Build playlist with 1 token\?/);
       assert.match(result.stdout, /Cancelled\./);
@@ -715,10 +590,7 @@ describe('find command — series flow', () => {
     const result = await runFind([TOKEN_INPUT], { stdin: 'n\n' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /api\.raster\.art 429/);
-    assert.match(
-      result.stdout,
-      /Continuing without the source resolver — building from the input alone/
-    );
+    assert.match(result.stdout, /Falling back to building from the input alone/);
     assert.match(result.stdout, new RegExp(`Single token — ethereum ${VALID_ETH_CONTRACT}:1`));
     assert.doesNotMatch(result.stdout, /No series of distinct works/);
     assert.match(result.stdout, /Build playlist with 1 token\?/);
@@ -732,10 +604,7 @@ describe('find command — series flow', () => {
     const result = await runFind([TOKEN_INPUT], { stdin: 'n\n' });
     assert.equal(result.code, 0);
     assert.match(result.stdout, /Feral File source resolver unreachable/);
-    assert.match(
-      result.stdout,
-      /Continuing without the source resolver — building a one-item playlist/
-    );
+    assert.match(result.stdout, /Falling back to a one-item playlist of the token/);
     assert.match(result.stdout, /Build playlist with 1 token\?/);
   });
 });

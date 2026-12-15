@@ -34,7 +34,7 @@ const KEPT_FILE = 'required-version.json';
 /**
  * REQUIRED_VERSION_COMMANDS are the commands the floor gates, by command path:
  * the ones whose action contacts an FF1. Commands that only read or write
- * local files, or talk to a feed or an indexer, are never gated, and neither
+ * local files, or talk to a feed or the source resolver, are never gated, and neither
  * are the `device` subcommands that only edit config.json.
  */
 export const REQUIRED_VERSION_COMMANDS: ReadonlySet<string> = new Set([

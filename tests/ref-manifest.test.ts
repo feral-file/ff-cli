@@ -24,7 +24,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { buildInlineManifestForToken } = require('../src/utilities/ref-manifest');
 const { ValidateRefManifest } = require('dp1-js');
-const nftIndexer = require('../src/utilities/nft-indexer');
+const tokenItem = require('../src/utilities/token-item');
 
 const SOURCE = 'https://example.com/chapter-1.mp4';
 const STILL = 'https://example.com/still.png';
@@ -201,7 +201,7 @@ describe('buildInlineManifestForToken determinism', () => {
     // cache, so the manifest seed is namespaced.
     const t = token({ description: 'd' });
     const manifest = buildInlineManifestForToken(t, { sourceUrl: SOURCE });
-    const converted = nftIndexer.convertToDP1Item({ success: true, token: t });
+    const converted = tokenItem.convertToDP1Item({ success: true, token: t });
     assert.equal(converted.success, true);
     assert.notEqual(manifest.id, converted.item.id);
   });
@@ -234,7 +234,7 @@ describe('buildInlineManifestForToken determinism', () => {
 describe('buildInlineManifestForToken resilience', () => {
   test('a token that cannot produce a valid manifest returns undefined, never throws', () => {
     // A description long enough to break a schema bound must degrade to "no
-    // manifest", not to a skipped item: nft-indexer turns a builder throw into
+    // manifest", not to a skipped item: token-item.ts turns a builder throw into
     // { success: false }, which the build pipeline counts as a dropped token.
     assert.doesNotThrow(() => {
       const manifest = buildInlineManifestForToken(token({ description: 'd'.repeat(200000) }), {
