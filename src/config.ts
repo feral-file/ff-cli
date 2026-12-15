@@ -441,18 +441,28 @@ function resolveSupportLogsConfig(config: Config): { baseUrl: string } {
   return { baseUrl: value };
 }
 
-const TOKEN_SOURCES: readonly TokenSourceName[] = ['raster', 'indexer'];
-const DEFAULT_TOKEN_SOURCE: TokenSourceName = 'indexer';
+const TOKEN_SOURCES: readonly TokenSourceName[] = ['raster'];
+const DEFAULT_TOKEN_SOURCE: TokenSourceName = 'raster';
 const DEFAULT_IPFS_GATEWAY_FERAL_FILE = 'https://ipfs.feralfile.com/ipfs/';
 const DEFAULT_IPFS_GATEWAY = 'https://ipfs.filebase.io/ipfs/';
+
+/**
+ * RETIRED_INDEXER_MESSAGE answers a config that still selects the Feral File
+ * indexer. The indexer (ff-indexer-v2) was turned off and its client removed
+ * (owner decision, 2026-12-15). The value is rejected, not mapped to Raster:
+ * a silent remap would hide that the run now reads a different vendor's data,
+ * and the fix on the user's side is a one-line config edit.
+ */
+const RETIRED_INDEXER_MESSAGE =
+  'tokenSource "indexer" is no longer supported: the Feral File indexer has been shut down. ' +
+  'Remove tokenSource from config.json (and FF_TOKEN_SOURCE from the environment) to use Raster, the default.';
 
 /**
  * Get the token source selection using repository config priority.
  *
  * `config.json` wins over environment variables, which win over the defaults.
- * The Feral File indexer is the default vendor; `raster` is opt-in while
- * Raster's data bugs (feral-file#3546) are open. There is no fallback between
- * the two at runtime: one vendor answers a whole run.
+ * Raster is the default and only vendor. `tokenSource` stays a validated key
+ * so a future provider can be selected the same way.
  */
 export function getTokenSourceConfig(): TokenSourceConfig {
   return resolveTokenSourceConfig(getConfig());
@@ -479,7 +489,11 @@ function resolveTokenSourceConfig(config: Config): TokenSourceConfig {
   };
 }
 
-/** resolveTokenSourceName picks the vendor name, rejecting anything outside TOKEN_SOURCES. */
+/**
+ * resolveTokenSourceName picks the vendor name, rejecting anything outside
+ * TOKEN_SOURCES. The retired `indexer` gets its own message, since a config
+ * written for an earlier release is the likely way to hit it.
+ */
 function resolveTokenSourceName(config: Config): TokenSourceName {
   const configured = config.tokenSource as unknown;
   if (configured !== undefined && typeof configured !== 'string') {
@@ -490,6 +504,9 @@ function resolveTokenSourceName(config: Config): TokenSourceName {
     .toLowerCase();
   if (!candidate) {
     return DEFAULT_TOKEN_SOURCE;
+  }
+  if (candidate === 'indexer') {
+    throw new Error(RETIRED_INDEXER_MESSAGE);
   }
   if (!TOKEN_SOURCES.includes(candidate as TokenSourceName)) {
     throw new Error(`tokenSource must be one of: ${TOKEN_SOURCES.join(', ')}`);

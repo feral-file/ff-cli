@@ -9,7 +9,7 @@
  * refused a write that was never unsafe with "Nothing was written".
  *
  * The two lines under test are the ones at the command's call site, reproduced here rather than driven
- * through the CLI, because reaching them for real needs an indexer lookup over the network.
+ * through the CLI, because reaching them for real needs a token source lookup over the network.
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';

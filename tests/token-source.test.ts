@@ -8,10 +8,6 @@ const ipfsGateways = {
 };
 
 describe('createTokenSource', () => {
-  test('the indexer is selected for tokenSource "indexer"', () => {
-    assert.equal(createTokenSource({ source: 'indexer', ipfsGateways }).name, 'indexer');
-  });
-
   test('Raster is selected for tokenSource "raster"', () => {
     assert.equal(createTokenSource({ source: 'raster', ipfsGateways }).name, 'raster');
   });

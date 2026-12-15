@@ -18,8 +18,8 @@
  *
  * Enrichment is additive and narrow on purpose. It writes `inlineManifest` and
  * nothing else: `source`, `duration`, `id`, and `display` are the curator's
- * decisions and are left exactly as found, even when the indexer disagrees. An
- * item the indexer cannot resolve is reported, never guessed at — a fabricated
+ * decisions and are left exactly as found, even when the token source disagrees. An
+ * item the token source cannot resolve is reported, never guessed at — a fabricated
  * artist line in a signed document is worse than a missing one.
  */
 
@@ -81,36 +81,36 @@ export interface Dp1Playlist {
 export type { TokenCoordinate };
 
 /**
- * IndexerItem is one resolved entry of a lookup: a DP-1 item carrying
- * `provenance` and, when the indexer had enough to build one, an
- * `inlineManifest`, plus the still the indexer names for the token.
+ * LookupItem is one resolved entry of a lookup: a DP-1 item carrying
+ * `provenance` and, when the token source had enough to build one, an
+ * `inlineManifest`, plus the still the token source names for the token.
  *
  * Critically, the returned array is NOT positionally aligned with the input.
- * The indexer client drops a token it cannot resolve rather than representing
+ * The token source drops a token it cannot resolve rather than representing
  * it. Two tokens in, one item out, and nothing in the payload says which
  * request it answers except its own provenance. Correlating by array position
  * would attach one artwork's artist and thumbnail to a different artwork —
  * silently, inside a document that then gets signed. Everything below
  * correlates by coordinate instead.
  */
-export interface IndexerItem {
+export interface LookupItem {
   provenance?: Dp1Provenance;
   inlineManifest?: Dp1Manifest;
-  /** The title the indexer resolved, when the item is asked for one. */
+  /** The title the token source resolved, when the item is asked for one. */
   title?: string;
-  /** The source the indexer chose, which need not be the curator's. */
+  /** The source the token source chose, which need not be the curator's. */
   source?: string;
   /**
-   * The token's still image as the indexer identifies it (`display.image_url`),
+   * The token's still image as the token source identifies it (`display.image_url`),
    * carried beside the item by the lookup adapter. Absent from the DP-1 item
-   * itself whenever it equals the indexer's chosen source; see stillFor.
+   * itself whenever it equals the token source's chosen source; see stillFor.
    */
   still?: string;
   [key: string]: unknown;
 }
 
 /**
- * TokenLookup resolves coordinates to indexer items. The result may be shorter
+ * TokenLookup resolves coordinates to token source items. The result may be shorter
  * than the input and in any order. Injected rather than imported so tests
  * exercise the mapping without a network call; the CLI passes an adapter over
  * the configured token source (token-source.ts).
@@ -118,7 +118,7 @@ export interface IndexerItem {
 export type TokenLookup = (
   tokens: TokenCoordinate[],
   onProgress?: (done: number, total: number) => void
-) => Promise<IndexerItem[]>;
+) => Promise<LookupItem[]>;
 
 /** SkipReason explains, per item, why enrichment did not write a manifest. */
 export type SkipReason =
@@ -152,7 +152,7 @@ export interface EnrichOutcome {
 
 export interface EnrichOptions {
   /** Rewrite manifests that already exist. Off by default: a hand-authored
-   *  manifest may carry curator intent the indexer does not know about. */
+   *  manifest may carry curator intent the token source does not know about. */
   force?: boolean;
   /**
    * The operator's statement of the network of every `evm` contract in this
@@ -196,7 +196,7 @@ const MANIFEST_CREATED = new Date().toISOString();
 
 /**
  * familyOf collapses both chain vocabularies onto the DP-1 family, so a
- * playlist's `evm` and an indexer's `ethereum` compare equal.
+ * playlist's `evm` and a token source's `ethereum` compare equal.
  */
 function familyOf(chain: string): string {
   const lower = chain.trim().toLowerCase();
@@ -246,7 +246,7 @@ function networkOf(
  *
  * The key leads with the network, not the family: a token is identified by
  * (chainId, address, tokenId) (DP-1 v1.2.0 §6), and two networks can hold the
- * same address and token id. The address is lowercased because the indexer
+ * same address and token id. The address is lowercased because the token source
  * echoes it checksummed while callers typically write it lowercase.
  *
  * @param provenance - The provenance block of a request or a response
@@ -274,24 +274,24 @@ function coordinateKeyOf(
 }
 
 /**
- * Standards the indexer keys CIDs on. Mirrors CID_STANDARDS in nft-indexer.js.
+ * Standards a token CID is keyed on. Mirrors CID_STANDARDS in token-item.ts.
  */
 const CID_STANDARDS = new Set(['erc721', 'erc1155', 'fa2']);
 
 /**
  * effectiveStandard names the standard a coordinate is looked up under, so the
- * correlation key separates what the indexer separates.
+ * correlation key separates what the token source separates.
  *
- * The indexer keys ERC-721 and ERC-1155 tokens at one address under different
+ * The token source keys ERC-721 and ERC-1155 tokens at one address under different
  * CIDs, so a hybrid contract can hold both standards at one token id. Two
  * playlist items asserting different standards for one coordinate are two
  * lookups, and each answer must reach only the item that asked for it.
  *
  * When the playlist asserts nothing the client detects, and this mirrors that
- * detection (resolveTokenStandard in nft-indexer.js) so the request key and
+ * detection (resolveTokenStandard in token-item.ts) so the request key and
  * the key read off the response agree. The mirror is deliberate rather than
  * an import: this module takes its lookup by injection and stays free of the
- * indexer client. If the two ever drift, correlation fails closed — the item
+ * token source client. If the two ever drift, correlation fails closed — the item
  * reports not-indexed — rather than attributing one token's metadata to
  * another.
  */
@@ -334,7 +334,7 @@ function coordinateFor(
     contractAddress: String(contract.address),
     tokenId: String(contract.tokenId).trim(),
   };
-  // Carried as written. The indexer client accepts the standards its CIDs
+  // Carried as written. The token source accepts the standards its CIDs
   // are keyed on and falls back to detection for anything else, so an
   // unexpected value costs nothing beyond the lookup it would have lost anyway.
   const standard = contract.standard;
@@ -350,7 +350,7 @@ function coordinateFor(
  * `resolveStillUri` blanks a still that equals the source it was given, on the
  * reasonable ground that pointing a thumbnail at the artwork itself adds
  * payload and no information. But the source it was given is the one the
- * INDEXER chose, not the one the curator kept. For a static work the indexer
+ * TOKEN SOURCE chose, not the one the curator kept. For a static work the token source
  * commonly selects the still as the source, so the thumbnail is dropped —
  * and when the curator's item points at a live HTML generator instead, the
  * item ends up with no still at all. That is precisely the case this command
@@ -358,16 +358,16 @@ function coordinateFor(
  * stays empty.
  *
  * Recovery is the same rule applied against the curator's source instead of
- * the indexer's: the still the indexer names for the token (`resolved.still`,
+ * the token source's: the still the token source names for the token (`resolved.still`,
  * its `display.image_url`) is used whenever it differs from the item's own
  * source. It is the same field `find` and `build` write into
- * `thumbnails.default`, and it is taken on the indexer's word, as they take
- * it. No guess is made from a URL's shape — the indexer's source is often a
+ * `thumbnails.default`, and it is taken on the token source's word, as they take
+ * it. No guess is made from a URL's shape — the token source's source is often a
  * live rendition and its stills are often extensionless CDN URLs, so a
  * suffix check gets both cases wrong — and a lookup that names no still
  * leaves the item without one.
  */
-function stillFor(item: Dp1Item, resolved: IndexerItem): string {
+function stillFor(item: Dp1Item, resolved: LookupItem): string {
   const still = typeof resolved.still === 'string' ? resolved.still.trim() : '';
   const itemSource = typeof item.source === 'string' ? item.source.trim() : '';
   if (!still || still === itemSource) {
@@ -390,16 +390,16 @@ function hasThumbnail(manifest: Dp1Manifest): boolean {
 
 /**
  * manifestFor returns the manifest to write onto an item, or undefined when
- * the indexer resolved the token without building one.
+ * the token source resolved the token without building one.
  *
  * The curator's own title wins. `item.title` survives enrichment untouched,
- * but the tombstone reads the manifest first, so attaching an indexer title
+ * but the tombstone reads the manifest first, so attaching a token source title
  * that disagrees would change the displayed label while appearing to preserve
- * it — the indexer writes "Pre-Process #0" where a curator wrote
+ * it — the token source writes "Pre-Process #0" where a curator wrote
  * "Pre-Process". Everything else in the manifest (artist, description,
  * thumbnails) is what enrichment exists to fetch and is taken as given.
  */
-function manifestFor(item: Dp1Item, resolved: IndexerItem): Dp1Manifest | undefined {
+function manifestFor(item: Dp1Item, resolved: LookupItem): Dp1Manifest | undefined {
   const still = stillFor(item, resolved);
   const curatorTitle = typeof item.title === 'string' ? item.title.trim() : '';
   const resolvedTitle = typeof resolved.title === 'string' ? resolved.title.trim() : '';
@@ -415,7 +415,7 @@ function manifestFor(item: Dp1Item, resolved: IndexerItem): Dp1Manifest | undefi
     };
   } else if (!manifest) {
     // Nothing was emitted because the token had only a title, or only a still
-    // that was suppressed against the indexer's source. Either can still be
+    // that was suppressed against the token source's source. Either can still be
     // worth a manifest here, for a reason `find` and `build` never meet: their
     // items always carry the token's title, so a title-only manifest would
     // repeat what the item already says. A curator's item may carry no title
@@ -447,9 +447,9 @@ function manifestFor(item: Dp1Item, resolved: IndexerItem): Dp1Manifest | undefi
   const overrideTitle = curatorTitle.length > 0 && metadata.title !== curatorTitle;
 
   // The id is derived from the finished payload every time, not only when this
-  // command changed something. The indexer keys its id on the token
+  // command changed something. The token source keys its id on the token
   // coordinate, so every rendition of one artwork carries the same id whatever
-  // its content — and under --force the indexer may itself return a different
+  // its content — and under --force the token source may itself return a different
   // artist or description under that unchanged id. Deriving from the payload
   // is the only rule that holds in every case: identical content keeps one
   // identity, differing content never shares one.
@@ -596,8 +596,8 @@ function classifyItem(
  *
  * The playlist is mutated in place and returned; callers that need the
  * original should read it twice. Items are looked up in one batch so the
- * indexer sees a single burst rather than a request per item — warming
- * previously-unseen tokens is the slow path, and it parallelizes internally.
+ * token source sees a single burst rather than a request per item; the
+ * Raster source sends 40 coordinates per request.
  *
  * Signatures are dropped when anything changed, in both the DP-1 v1.1.0
  * `signatures[]` form and the legacy flat `signature` this repo still verifies.
@@ -614,11 +614,9 @@ export async function enrichPlaylistManifests(
   const stampedChainId = stampChainId(items, options.chainId);
   const skipped: SkippedItem[] = [];
   const pending: { index: number; key: string }[] = [];
-  // One lookup per distinct artwork, not per item. getNFTTokenInfoBatch runs a
-  // lookup for each token it is handed, and a token the indexer has not seen
-  // triggers an indexing job and a poll that can take minutes. A playlist that
+  // One lookup per distinct artwork, not per item. A playlist that
   // deliberately repeats a work — the same piece at two points in a loop —
-  // would otherwise submit that job once per appearance.
+  // would otherwise ask the token source for it once per appearance.
   const coordinates = new Map<string, TokenCoordinate>();
 
   items.forEach((item, index) => {
@@ -674,7 +672,7 @@ async function attachManifests(
   // than guessed at; the affected item then reports as not-indexed, which is
   // exactly what happened. An `evm` response without chainId is read as
   // Ethereum mainnet, the only EVM network requested (see networkOf).
-  const byCoordinate = new Map<string, IndexerItem>();
+  const byCoordinate = new Map<string, LookupItem>();
   for (const entry of resolved) {
     const key = coordinateKeyOf(entry.provenance, ETHEREUM_MAINNET);
     if (key && !byCoordinate.has(key)) {
@@ -688,11 +686,11 @@ async function attachManifests(
     const match = byCoordinate.get(entry.key);
     const manifest = match ? manifestFor(item, match) : undefined;
     if (!manifest) {
-      // The indexer resolving a token and the indexer having anything worth
+      // The token source resolving a token and the token source having anything worth
       // attaching are different outcomes. buildInlineManifestForToken returns
       // undefined when it has only a title, because a title-only manifest adds
       // payload to every transfer without adding information. Reporting that
-      // as "the indexer returned nothing" would be false.
+      // as "the token source returned nothing" would be false.
       skipped.push({
         index: entry.index,
         title: describeItem(item, entry.index),

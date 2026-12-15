@@ -37,17 +37,18 @@ interface FakeCalls {
 
 /**
  * fakeSource records every call. `ownerTokens` are what the owner listing
- * returns; `canListContracts` false makes it behave like Raster.
+ * returns; `canListContracts` false makes it behave like Raster, true models
+ * a provider that can list a contract (the contract keeps that capability).
  */
-function fakeSource(
-  name: 'raster' | 'indexer',
-  options: { ownerTokens?: string[]; canListContracts: boolean }
-): { source: TokenSource; calls: FakeCalls } {
+function fakeSource(options: { ownerTokens?: string[]; canListContracts: boolean }): {
+  source: TokenSource;
+  calls: FakeCalls;
+} {
   const calls: FakeCalls = { owner: [], contract: [], resolve: [] };
   const toResult = (address: string) => (tokenId: string) =>
     resolved({ chain: 'ethereum', contractAddress: address, tokenId });
   const source: TokenSource = {
-    name,
+    name: 'raster',
     async lookupNetworks() {
       return new Set(['eip155:1', 'tezos:NetXdQprcVkpaWU']);
     },
@@ -74,7 +75,7 @@ const EVM_ADDRESS = '0xaeE022552B539dB18297D7481b6D547C622488B3';
 
 describe('queryRequirement owner-to-contract fallback', () => {
   test('filters owned tokens by contract before applying quantity', async () => {
-    const { source } = fakeSource('indexer', { canListContracts: true });
+    const { source } = fakeSource({ canListContracts: true });
     source.listTokensByOwner = async (_address, opts) => {
       assert.equal(opts.limit, 'all');
       return {
@@ -105,7 +106,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('a contract allowlist with no matches never lists unowned tokens', async () => {
-    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+    const { source, calls } = fakeSource({ canListContracts: true });
     const items = await utilities.queryRequirement(
       { type: 'query_address', ownerAddress: EVM_ADDRESS, includeContracts: [EVM_ADDRESS] },
       undefined,
@@ -116,7 +117,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('a failed owner listing never falls back to listing unowned tokens', async () => {
-    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+    const { source, calls } = fakeSource({ canListContracts: true });
     source.listTokensByOwner = async () => {
       throw new Error('Owner listing unavailable');
     };
@@ -132,7 +133,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('falls back to a contract listing for EVM addresses with no owned tokens', async () => {
-    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+    const { source, calls } = fakeSource({ canListContracts: true });
     const items = await utilities.queryRequirement(
       { type: 'query_address', ownerAddress: EVM_ADDRESS, quantity: 10 },
       10,
@@ -149,7 +150,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('does not run the contract fallback for non-EVM addresses', async () => {
-    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+    const { source, calls } = fakeSource({ canListContracts: true });
     const items = await utilities.queryRequirement(
       { type: 'query_address', ownerAddress: 'tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', quantity: 10 },
       10,
@@ -161,7 +162,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('on a source that cannot list contracts, the fallback ends empty instead of failing', async () => {
-    const { source, calls } = fakeSource('raster', { canListContracts: false });
+    const { source, calls } = fakeSource({ canListContracts: false });
     const items = await utilities.queryRequirement(
       { type: 'query_address', ownerAddress: EVM_ADDRESS, quantity: 10 },
       10,
@@ -172,7 +173,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
   });
 
   test('quantity "all" walks the whole wallet', async () => {
-    const { source, calls } = fakeSource('raster', {
+    const { source, calls } = fakeSource({
       ownerTokens: ['1', '2'],
       canListContracts: false,
     });
@@ -189,7 +190,7 @@ describe('queryRequirement owner-to-contract fallback', () => {
 
 describe('queryRequirement build_playlist', () => {
   test('contract-only input fails with the reason on a source that cannot list contracts', async () => {
-    const { source, calls } = fakeSource('raster', { canListContracts: false });
+    const { source, calls } = fakeSource({ canListContracts: false });
     await assert.rejects(
       () =>
         utilities.queryRequirement(
@@ -204,7 +205,7 @@ describe('queryRequirement build_playlist', () => {
   });
 
   test('token ids are resolved as coordinates in one call', async () => {
-    const { source, calls } = fakeSource('raster', { canListContracts: false });
+    const { source, calls } = fakeSource({ canListContracts: false });
     const items = await utilities.queryRequirement(
       {
         type: 'build_playlist',
@@ -227,7 +228,7 @@ describe('queryRequirement build_playlist', () => {
 describe('queryRequirement build_playlist networks', () => {
   for (const blockchain of ['base', 'arbitrum', 'eip155:8453']) {
     test(`"${blockchain}" reaches the token source as the coordinate chain`, async () => {
-      const { source, calls } = fakeSource('raster', { canListContracts: false });
+      const { source, calls } = fakeSource({ canListContracts: false });
       const items = await utilities.queryRequirement(
         {
           type: 'build_playlist',
@@ -244,8 +245,8 @@ describe('queryRequirement build_playlist networks', () => {
     });
   }
 
-  test('"eth" is spelled out for the indexer and a name is lowercased', async () => {
-    const { source, calls } = fakeSource('indexer', { canListContracts: true });
+  test('"eth" is spelled out as ethereum and a name is lowercased', async () => {
+    const { source, calls } = fakeSource({ canListContracts: true });
     for (const blockchain of ['eth', 'Base']) {
       await utilities.queryRequirement(
         { type: 'build_playlist', blockchain, contractAddress: EVM_ADDRESS, tokenIds: ['1'] },
@@ -260,7 +261,7 @@ describe('queryRequirement build_playlist networks', () => {
   });
 
   test('a network the source refuses is missing from the build, with its reason', async () => {
-    const { source } = fakeSource('indexer', { canListContracts: true });
+    const { source } = fakeSource({ canListContracts: true });
     source.resolveTokens = async (coords) =>
       coords.map((coordinate) => ({
         success: false as const,
@@ -302,7 +303,7 @@ describe('queryRequirement Feral File artwork', () => {
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };
-    const { source } = fakeSource('raster', { canListContracts: false });
+    const { source } = fakeSource({ canListContracts: false });
 
     const items = await utilities.queryRequirement(
       { type: 'feral_file_artwork', artworkId: 'public-artwork-id' },
@@ -326,7 +327,7 @@ describe('queryRequirement named token ids', () => {
   test('reports how many named tokens did not resolve', async () => {
     // A source that resolves only token 1 of the two named.
     const source = {
-      name: 'indexer',
+      name: 'raster',
       async resolveTokens(coords: TokenCoordinate[]) {
         return coords.map((coordinate) =>
           coordinate.tokenId === '1'
@@ -353,7 +354,7 @@ describe('queryRequirement named token ids', () => {
 
   test('a quantity cap does not hide a named token that failed', async () => {
     const source = {
-      name: 'indexer',
+      name: 'raster',
       async resolveTokens(coords: TokenCoordinate[]) {
         return coords.map((coordinate) =>
           coordinate.tokenId === '3'

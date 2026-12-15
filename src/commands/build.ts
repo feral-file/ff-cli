@@ -18,7 +18,7 @@ Params (JSON file, or piped on stdin):
 Requirement types:
   query_address       What a wallet owns. ownerAddress (0x… or tz…), optional quantity (number up to 100, or "all") and includeContracts (array of contract addresses).
                       {"type":"query_address","ownerAddress":"0x…","quantity":5}
-  build_playlist      Tokens from a contract. blockchain ("ethereum", "tezos", or with tokenSource "raster" another network the source resolver lists: "base", "arbitrum", "optimism", "zora", "shape", or a CAIP-2 id), contractAddress, tokenIds.
+  build_playlist      Tokens from a contract. blockchain ("ethereum", "tezos", or another network the source resolver lists: "base", "arbitrum", "optimism", "zora", "shape", or a CAIP-2 id), contractAddress, tokenIds.
                       {"type":"build_playlist","blockchain":"ethereum","contractAddress":"0x…","tokenIds":["1","2"]}
   fetch_feed          A feed playlist by title. playlistName, optional quantity.
                       {"type":"fetch_feed","playlistName":"Unsupervised","quantity":3}
@@ -75,9 +75,8 @@ export const buildCommand = new Command('build')
       }
 
       // The logger is verbose-gated and nothing else turns it on for build.
-      // Without this, `-v` hid every indexer line, including the wait for
-      // media assets, so a slow build could not say what it was waiting on
-      // (ff-cli#132).
+      // Without this, `-v` hid every token source line, so a slow build
+      // could not say what it was waiting on (ff-cli#132).
       setVerbose(options.verbose);
 
       if (options.verbose) {

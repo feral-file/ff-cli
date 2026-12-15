@@ -46,7 +46,7 @@ describe('normalizeChainId', () => {
     assert.equal(normalizeChainId('eip155:8453'), 'eip155:8453');
     assert.equal(normalizeChainId(' EIP155:1 '), 'eip155:1');
   });
-  test("rewrites the indexer's tezos:mainnet alias to the network's chain id", () => {
+  test("rewrites the retired indexer's tezos:mainnet alias to the network's chain id", () => {
     assert.equal(normalizeChainId('tezos:mainnet'), TEZOS_MAINNET);
   });
   test('drops anything that is not CAIP-2 rather than writing it', () => {

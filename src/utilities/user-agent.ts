@@ -1,8 +1,7 @@
 /**
  * Outbound HTTP User-Agent for ff-cli.
  *
- * Set on every outbound fetch (Feral File's source resolver, the indexer,
- * Neort) so service owners and partners can distinguish CLI traffic from
+ * Set on every outbound fetch (Feral File's source resolver, Neort) so service owners and partners can distinguish CLI traffic from
  * their own frontend/backend traffic in logs. Without it, all Node-side fetches blend
  * into a generic default UA and partners can't attribute load or behavior
  * back to the CLI when something looks unusual.

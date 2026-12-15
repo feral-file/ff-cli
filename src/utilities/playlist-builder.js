@@ -40,12 +40,12 @@ const PLAYLIST_OWNER_ROLE = 'curator';
  * isTimeBasedMedia reports whether an item's media has an intrinsic runtime
  * (video or audio) per DP-1 §4.1 "time-based sources".
  *
- * Two signals are consulted because neither is reliable alone: indexer
- * `display.mime_type` is authoritative when present but is defaulted to
- * 'image/png' upstream when missing, and URL extensions only cover direct
- * media links. Either signal saying video/audio wins.
+ * Two signals are consulted because neither is reliable alone: a token
+ * source's MIME hint is authoritative when present but may be a default
+ * rather than a reading, and URL extensions only cover direct media links.
+ * Either signal saying video/audio wins.
  *
- * @param {string} [mimeType] - MIME type reported by the indexer, if any
+ * @param {string} [mimeType] - MIME type reported by the token source, if any
  * @param {string} [sourceUrl] - Item source URL, used as an extension fallback
  * @returns {boolean} True when the media is video or audio
  */
@@ -79,7 +79,7 @@ function isInteractiveWeb(mimeType, sourceUrl) {
  * mutating a playlist item. Callers stamp the result through PlaylistItemBuilder.
  *
  * @param {Object} mediaHints - Media signals for the time-based check
- * @param {string} [mediaHints.mimeType] - Indexer-reported MIME type
+ * @param {string} [mediaHints.mimeType] - Token-source-reported MIME type
  * @param {string} [mediaHints.sourceUrl] - Item source URL
  * @param {number} [duration] - Explicit display seconds; omit for auto
  * @returns {{ duration?: number, loopFalse?: boolean }}
@@ -116,7 +116,7 @@ function resolveItemTiming(mediaHints = {}, duration) {
  *
  * @param {Object} item - DP1 playlist item (mutated in place)
  * @param {Object} mediaHints - Media signals for the time-based check
- * @param {string} [mediaHints.mimeType] - Indexer-reported MIME type
+ * @param {string} [mediaHints.mimeType] - Token-source-reported MIME type
  * @param {string} [mediaHints.sourceUrl] - Item source URL
  * @param {number} [duration] - Explicit display seconds; omit for auto
  * @returns {Object} The same item, for chaining
@@ -225,7 +225,7 @@ function slugify(value) {
  * When the token carries description, artist, or a still image distinct from
  * the source, the item also gets an inline Ref Manifest (see ref-manifest.ts).
  *
- * @param {Object} tokenInfo - Token information from NFT indexer
+ * @param {Object} tokenInfo - Token information from a token source or a caller
  * @param {number} [duration] - Explicit display seconds; omit for auto timing
  *   (video/audio play natural length per DP-1 §4.1, static media uses the
  *   configured default — see applyItemTiming)
@@ -298,8 +298,8 @@ function convertTokenToDP1ItemSingle(tokenInfo, duration) {
     .provenance(new ProvenanceBuilder().type('onChain').contract(contractBuilder));
 
   // No `ref`. This used to set `ref` to `token.image.url` under a comment
-  // claiming it referenced the still image, but on the indexer path
-  // `image.url` is getBestMediaUrl's pick, which prefers `animation_url` —
+  // claiming it referenced the still image, but on the retired indexer path
+  // `image.url` was the source pick, which preferred `animation_url` —
   // so for a dynamic work `ref` resolved to the animation URL, byte-identical
   // to `source`. It never carried a poster frame. The still image lives in
   // `image.thumbnail`, which that branch never read, and which the inline

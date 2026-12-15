@@ -27,8 +27,8 @@ npm run dev -- config show
 - **generativeDuration** (number, seconds)
   - Display duration stamped on generative/interactive (HTML) works, which have no intrinsic runtime and no end-of-stream event. Defaults to **60s** (override via `DEFAULT_GENERATIVE_DURATION`).
   - Set to **0** to omit the duration entirely, so a conformant player parks on the work open-ended instead of rotating. Note: some players (including FF1) require every item to carry a `duration` and will reject a playlist whose items omit it — keep this non-zero unless you know your player tolerates an absent duration.
-- **tokenSource** (`"raster"` | `"indexer"`)
-  - Which service `find`, `build`, and `enrich` read token data from. Defaults to `indexer`. See [tokenSource](#tokensource).
+- **tokenSource** (`"raster"`)
+  - Which service `find`, `build`, and `enrich` read token data from. Defaults to `raster`, the only one. See [tokenSource](#tokensource).
 - **ipfsGateways** (object)
   - Gateways used to turn bare `ipfs://` sources into HTTPS URLs. See [ipfsGateways](#ipfsgateways).
 - **supportLogs** (object)
@@ -223,16 +223,13 @@ FEED_BASE_URLS=https://feed.feralfile.com/api/v1,https://feed.example.com/api/v1
 
 ## tokenSource
 
-Token data for `find`, `build`, and `enrich` (title, artist, description, the source to display, on-chain provenance, and a still image where the service supplies one) comes from one service per run:
+Token data for `find`, `build`, and `enrich` (title, artist, description, the source to display, and on-chain provenance) comes from Raster's token records, read through Feral File's [source resolver](#source-resolver). Tokens are looked up 40 per request. Published releases need no configuration for this; see [Source resolver](#source-resolver) for the client key a build from source needs.
 
-- `indexer` (default): the Feral File indexer (ff-indexer-v2). A token it has not seen yet triggers an indexing job, so a first build of unseen tokens can take minutes.
-- `raster` (opt-in, under evaluation): Raster's token records, read through Feral File's [source resolver](#source-resolver). Tokens are looked up 40 per request, so a build does not wait for indexing jobs. Raster's data still has known bugs, tracked on [feral-file#3546](https://github.com/feral-file/feral-file/issues/3546): some Feral File works point at a retired image host and display black, and evolving works display an older snapshot. No still image is supplied: Raster's preview renditions refuse non-browser clients, so items and `enrich` get no thumbnail from Raster.
+`raster` is the default and the only value:
 
 ```json
 { "tokenSource": "raster" }
 ```
-
-Omit the key, or set `"indexer"`, to use the default.
 
 Environment variable alternative:
 
@@ -240,15 +237,19 @@ Environment variable alternative:
 FF_TOKEN_SOURCE=raster
 ```
 
-There is no fallback between the two. A token Raster does not cover, or one that was burned, is reported as unresolved rather than looked up elsewhere.
+The Feral File indexer (ff-indexer-v2), which earlier releases used by default, has been shut down and is no longer supported. A `config.json` or environment that still sets `"indexer"` fails with a message saying so: remove `tokenSource` (or set `"raster"`) and `FF_TOKEN_SOURCE`.
 
-Raster has no way to list a contract's tokens. With `tokenSource: "raster"`, a `build_playlist` requirement without `tokenIds` fails with a message saying so, and a `query_address` requirement for an address that holds nothing is not retried as a contract. Give token ids, an owner address, or run `find` on the series URL instead.
+Raster's data has known bugs, tracked on [feral-file#3546](https://github.com/feral-file/feral-file/issues/3546): some Feral File works point at a retired image host and display black, and evolving works display an older snapshot. No still image is supplied: Raster's preview renditions refuse non-browser clients, so items and `enrich` get no thumbnail.
 
-Networks differ by source. The indexer builds Ethereum mainnet and Tezos mainnet tokens only. Raster also builds tokens on every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today), in a wallet, in a `build_playlist` requirement (`"blockchain": "base"` or `"blockchain": "eip155:8453"`), and in `enrich`. Each such item states its network in `provenance.contract.chainId`. Tokens on other chains are skipped and counted. A series from `find` is Ethereum and Tezos only with either source, because the source resolver's `/series` is.
+There is no fallback to another source. A token Raster does not cover, or one that was burned, is reported as unresolved.
+
+Raster has no way to list a contract's tokens. A `build_playlist` requirement without `tokenIds` fails with a message saying so, and a `query_address` requirement for an address that holds nothing is not retried as a contract. Give token ids, an owner address, or run `find` on the series URL instead.
+
+Raster builds tokens on Ethereum mainnet, Tezos mainnet, and every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today), in a wallet, in a `build_playlist` requirement (`"blockchain": "base"` or `"blockchain": "eip155:8453"`), and in `enrich`. Each such item states its network in `provenance.contract.chainId`. Tokens on other chains are skipped and counted. A series from `find` is Ethereum and Tezos only, because the source resolver's `/series` is.
 
 ## ipfsGateways
 
-With `tokenSource: "raster"`, many sources come back as bare `ipfs://` CIDs, which the FF1 cannot load. ff-cli rewrites them through a gateway:
+Raster returns many sources as bare `ipfs://` CIDs, which the FF1 cannot load. ff-cli rewrites them through a gateway:
 
 - `ipfsGateways.feralFile`: used for Feral File works. Default `https://ipfs.feralfile.com/ipfs/`.
 - `ipfsGateways.default`: used for everything else. Default `https://ipfs.filebase.io/ipfs/`.
@@ -291,11 +292,13 @@ FF_SUPPORT_LOGS_URL=https://support-logs.feralfile.com
 
 ## Source resolver
 
-`find` asks Feral File's source resolver (ff-source-resolver-service) which work a link or coordinate names, which tokens a series or collection page holds, and whether an address belongs to an artist. It is the only thing ff-cli talks to for Raster and the marketplaces, and it holds Raster's API key. With `tokenSource: "raster"`, `build` and `enrich` read Raster's token records through it too. A `feral_file_artwork` requirement in `build` is resolved by it as well. Neort links are the one exception: Neort is off-chain and the service does not cover it, so `find` reads Neort's API directly.
+`find` asks Feral File's source resolver (ff-source-resolver-service) which work a link or coordinate names, which tokens a series or collection page holds, and whether an address belongs to an artist. It is the only thing ff-cli talks to for Raster and the marketplaces, and it holds Raster's API key. `build` and `enrich` read Raster's token records through it too, so every token lookup depends on it. A `feral_file_artwork` requirement in `build` is resolved by it as well. Neort links are the one exception: Neort is off-chain and the service does not cover it, so `find` reads Neort's API directly.
 
 The service reads a long collection or show page from Raster in parts (at most 120 tokens per request for most clients) and says how many it has not read yet. `find` asks again while that number falls, up to 10 requests (about 1,200 works), and builds from the longest answer it got. A page still partial after that is built from what was read.
 
-Published releases carry ff-cli's own client key for the service; no configuration is needed. When the service refuses, fails, or cannot be reached, `find` says so and continues without it: a token link or coordinate builds a one-item playlist, and a wallet address lists the wallet's holdings through the indexer. A link only the service can read (a series page, a collection, a `raster.art/artwork/…` link) fails with a message saying so.
+Published releases carry ff-cli's own client key for the service; no configuration is needed. A build from source carries none. When the service refuses a run that sent no key, the error says so and names `FF_SOURCE_RESOLVER_API_KEY`; set it, or install the published release.
+
+When a discovery lookup (`/work`, `/series`, an artist's works) fails or is refused, `find` says so and falls back: a token link or coordinate builds a one-item playlist, and an artist's address lists the wallet's holdings. Those still go through the service's token routes, so when the service refuses this client or cannot be reached at all, the fallback fails with the same error. A link only the service can read (a series page, a collection, a `raster.art/artwork/…` link) fails with a message saying so.
 
 ```env
 # Client key sent as the API-KEY header. Overrides the key a release carries;

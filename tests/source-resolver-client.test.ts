@@ -155,6 +155,7 @@ describe('serviceRequest error split', () => {
   });
 
   test('the service refusing the key (400 "Unauthorized.") is unavailability', async () => {
+    process.env.FF_SOURCE_RESOLVER_API_KEY = 'revoked-key';
     respondWith(() =>
       json({ kind: 'error', code: 'INVALID_INPUT', message: 'Unauthorized.' }, 400)
     );
@@ -163,6 +164,22 @@ describe('serviceRequest error split', () => {
       (error: unknown) =>
         isSourceResolverUnavailable(error) &&
         /400 INVALID_INPUT: Unauthorized\. \(it refused this ff-cli's key\)/.test(
+          (error as Error).message
+        )
+    );
+  });
+
+  // Every token lookup goes through the service, so a build from source,
+  // which carries no key, must be told how to supply one.
+  test('a refusal with no key sent says how to supply one', async () => {
+    respondWith(() =>
+      json({ kind: 'error', code: 'INVALID_INPUT', message: 'Unauthorized.' }, 400)
+    );
+    await assert.rejects(
+      () => serviceRequest({ path: '/raster/tokens', body: { refs: [] } }),
+      (error: unknown) =>
+        isSourceResolverUnavailable(error) &&
+        /Unauthorized\. \(no client key was sent: .*Set FF_SOURCE_RESOLVER_API_KEY/.test(
           (error as Error).message
         )
     );

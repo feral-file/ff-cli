@@ -283,24 +283,14 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
     return;
   }
   const source = getTokenSource();
-  const label = source.name === 'raster' ? 'Raster' : 'FF indexer';
   console.log(
-    chalk.dim(`Resolving ${tokens.length} token${tokens.length === 1 ? '' : 's'} via ${label}...`)
+    chalk.dim(`Resolving ${tokens.length} token${tokens.length === 1 ? '' : 's'} via Raster...`)
   );
-  // The indexer warms previously-unseen tokens by polling, which
-  // takes minutes on a large series; Raster answers from its own index.
-  if (source.name === 'indexer' && tokens.length > 10) {
-    console.log(
-      chalk.dim(
-        '  First-time tokens can take the indexer a while to warm; use `--limit 5` for a faster first pass.'
-      )
-    );
-  }
   const results = await resolveBuildTokens(source, tokens);
   const items = itemsOf(results);
 
   if (items.length === 0) {
-    console.error(chalk.red(`No tokens could be resolved via ${label}; cannot build playlist.`));
+    console.error(chalk.red(`No tokens could be resolved via Raster; cannot build playlist.`));
     for (const message of failureMessages(results)) {
       console.error(chalk.dim(`  ${message}`));
     }

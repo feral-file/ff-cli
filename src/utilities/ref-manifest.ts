@@ -5,13 +5,14 @@
  * inline instead of behind a `ref` URL. That matters here because ff-cli has
  * nowhere to host a manifest document: it emits a playlist file and hands it
  * to an FF1 device. Before dp1-js 2.3.0 there was no item-level home for the
- * artwork description, artist, or still image the indexer already returns, so
- * `nft-indexer.js` discarded all three. Inline manifests give them a home.
+ * artwork description, artist, or still image a token source returns, so the
+ * item builders discarded all three. Inline manifests give them a home.
  *
  * This module is a leaf on purpose: it imports only `dp1-js` and the logger,
- * never another `src/utilities/` module. `nft-indexer.js` already requires
- * `playlist-builder.js`, so putting this logic in either of them would make
- * the require graph a question that has to be re-answered on every edit.
+ * never another `src/utilities/` module (chain-id.ts, itself a leaf, aside).
+ * Both item factories (token-item.ts and playlist-builder.js) require it, so
+ * putting this logic in either of them would make the require graph a
+ * question that has to be re-answered on every edit.
  *
  * Integrity note: an inline manifest is covered by the playlist signature, so
  * unlike a ref-fetched manifest it carries no `refHash`. Everything written
@@ -26,7 +27,7 @@ import { isPreChainIdNetwork, networkOfToken } from './chain-id';
 
 /**
  * TokenLike is the structural intersection of the two internal token shapes in
- * this repo. `nft-indexer.mapIndexerDataToStandardFormat` always produces the
+ * this repo. A token source's StandardToken always carries the
  * object form of `image`, but `playlist-builder.convertTokenToDP1ItemSingle`
  * accepts caller-supplied tokens and defensively handles `image` as a bare
  * string. Both must work here so the two factories can share this helper
@@ -59,9 +60,9 @@ export interface InlineManifestOptions {
 const REF_VERSION = '1.1.0';
 
 /**
- * The Feral File indexer exposes no language tag on `display`, and the schema
- * requires a locale. Every string we map comes from that one untagged source,
- * so "en" is an assumption, not an observation. If the indexer ever returns a
+ * No token source exposes a language tag on its metadata, and the schema
+ * requires a locale. Every string we map comes from an untagged source, so
+ * "en" is an assumption, not an observation. If a source ever returns a
  * language, thread it through rather than widening this constant.
  */
 const DEFAULT_LOCALE = 'en';
@@ -81,7 +82,7 @@ const MANIFEST_CREATED_AT = new Date().toISOString();
 /** Namespace prefix keeping manifest ids from aliasing PlaylistItem ids. */
 const ID_NAMESPACE = 'dp1:ref-manifest:v1';
 
-/** uuidFromSeed formats a sha256 digest UUID-style, mirroring nft-indexer.js. */
+/** uuidFromSeed formats a sha256 digest UUID-style, mirroring itemIdFor in token-item.ts. */
 function uuidFromSeed(seed: string): string {
   const hash = createHash('sha256').update(seed).digest('hex');
   return [
@@ -105,7 +106,7 @@ function text(value: unknown): string {
  * information. Three rejections, each for a distinct reason:
  *
  *   - equal to `sourceUrl`: for a static token `image.url` IS the source
- *     (see getBestMediaUrl in nft-indexer.js), so a thumbnail identical to it
+ *     (a token source picks it as the source), so a thumbnail identical to it
  *     is pure duplication inside a signed payload;
  *   - `data:`: both item factories already refuse data-URI sources, and
  *     inlining base64 into every playlist would dwarf the playlist itself;
@@ -153,7 +154,7 @@ function resolveStillUri(token: TokenLike, sourceUrl: string): string {
  *     two sources of truth with no rule for which wins.
  *   - `i18n`: no localized strings exist anywhere in this pipeline.
  *
- * Never throws. A manifest is decoration; nft-indexer.js turns a builder throw
+ * Never throws. A manifest is decoration; token-item.ts turns a builder throw
  * into `{ success: false }`, which the build pipeline counts as a dropped
  * token — so a malformed thumbnail must not silently shorten a user's
  * playlist.
@@ -220,7 +221,7 @@ export function buildInlineManifestForToken(
  *
  * The manifest describes the artwork, not one playlist entry, so the id must
  * be identical across runs and across playlists — it is a cache key. The
- * namespace prefix is load-bearing: nft-indexer.js derives the PlaylistItem id
+ * namespace prefix is load-bearing: token-item.ts derives the PlaylistItem id
  * from the bare `${contract}-${tokenId}` string, and a consumer keying a
  * manifest cache must never alias a playlist-item cache.
  *
@@ -237,7 +238,7 @@ function manifestId(token: TokenLike, sourceUrl: string): string {
     const network = isPreChainIdNetwork(chainId) ? text(token.chain) : chainId;
     return uuidFromSeed(`${ID_NAMESPACE}:${network}:${contract}:${tokenId}`);
   }
-  // Off-indexer tokens (caller-supplied objects) have no coordinates; the
+  // Tokens without coordinates (caller-supplied objects) have no coordinates; the
   // source URL is the only stable identity available.
   return uuidFromSeed(`${ID_NAMESPACE}:src:${sourceUrl}`);
 }

@@ -216,7 +216,7 @@ describe('parseFindInput', () => {
     assert.equal(r.source, 'opensea');
   });
 
-  test('OpenSea matic token URL → unsupported (FF indexer covers ETH/Tezos only)', () => {
+  test('OpenSea matic token URL → unsupported (find builds ETH/Tezos only)', () => {
     const r = parseFindInput(
       'https://opensea.io/assets/matic/0xabc1230000000000000000000000000000000000/1'
     );

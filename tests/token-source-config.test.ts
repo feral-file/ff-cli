@@ -36,9 +36,9 @@ describe('token source configuration', () => {
     rmSync(fixtureDir, { recursive: true, force: true });
   });
 
-  test('defaults to the indexer with the Feral File and Filebase gateways', () => {
+  test('defaults to Raster with the Feral File and Filebase gateways', () => {
     assert.deepEqual(getTokenSourceConfig(), {
-      source: 'indexer',
+      source: 'raster',
       ipfsGateways: {
         feralFile: 'https://ipfs.feralfile.com/ipfs/',
         default: 'https://ipfs.filebase.io/ipfs/',
@@ -47,7 +47,7 @@ describe('token source configuration', () => {
   });
 
   test('uses config over environment', () => {
-    process.env.FF_TOKEN_SOURCE = 'indexer';
+    process.env.FF_TOKEN_SOURCE = 'blockscout';
     process.env.IPFS_GATEWAY_DEFAULT = 'https://env.example/ipfs/';
     writeConfig({
       tokenSource: 'raster',
@@ -70,10 +70,27 @@ describe('token source configuration', () => {
 
   test('rejects an unknown token source by name', () => {
     writeConfig({ tokenSource: 'blockscout' });
-    assert.throws(() => getTokenSourceConfig(), /tokenSource must be one of: raster, indexer/);
+    assert.throws(() => getTokenSourceConfig(), /tokenSource must be one of: raster$/);
     const result = validateConfig();
     assert.equal(result.valid, false);
     assert.ok(result.errors.some((line) => line.includes('tokenSource must be one of')));
+  });
+
+  // The Feral File indexer was shut down and its client removed. A config
+  // written for an earlier release must say so, not fall back silently.
+  test('rejects the retired indexer with a message saying how to fix it', () => {
+    writeConfig({ tokenSource: 'indexer' });
+    const retired =
+      /tokenSource "indexer" is no longer supported: the Feral File indexer has been shut down\. Remove tokenSource/;
+    assert.throws(() => getTokenSourceConfig(), retired);
+    const result = validateConfig();
+    assert.equal(result.valid, false);
+    assert.ok(result.errors.some((line) => retired.test(line)));
+  });
+
+  test('rejects the retired indexer from the environment too', () => {
+    process.env.FF_TOKEN_SOURCE = 'indexer';
+    assert.throws(() => getTokenSourceConfig(), /FF_TOKEN_SOURCE/);
   });
 
   test('rejects a gateway that is not an HTTP(S) URL', () => {

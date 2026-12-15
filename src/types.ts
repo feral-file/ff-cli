@@ -69,10 +69,11 @@ export interface SupportLogsConfig {
 /**
  * TokenSourceName names the vendor that answers token lookups.
  *
- * `indexer` (ff-indexer-v2) is the default. `raster` is opt-in while Raster is
- * evaluated as a replacement (feral-file#3576).
+ * `raster` is the default and only vendor. The Feral File indexer
+ * (ff-indexer-v2) was removed when it was shut down; config.ts rejects
+ * `indexer` with a message saying so.
  */
-export type TokenSourceName = 'raster' | 'indexer';
+export type TokenSourceName = 'raster';
 
 /**
  * IpfsGatewayConfig maps bare `ipfs://` sources to HTTPS. Raster returns raw
@@ -192,20 +193,4 @@ export interface BuildPlaylistResult {
   /** One line per requirement, send, or publish that did not happen; empty on full success. */
   failures?: string[];
   [key: string]: unknown;
-}
-
-/** Response shape from `triggerTokenIndexing` (ff-indexer GraphQL; job queue). */
-export interface IndexerIndexingTriggerResult {
-  success: boolean;
-  job_id?: number;
-  error?: string;
-}
-
-/** Outcome of polling `jobStatus` until terminal state or timeout (nft-indexer client). */
-export interface IndexerJobPollResult {
-  success: boolean;
-  completed?: boolean;
-  timedOut?: boolean;
-  status?: string;
-  error?: string;
 }

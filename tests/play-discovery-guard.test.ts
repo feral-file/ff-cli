@@ -3,7 +3,7 @@
  *
  * `display` casts an exact, source it can send as it is (playlist file, hosted
  * playlist URL, or a direct media/web URL). A marketplace URL, on-chain
- * coordinates, or a wallet address must be resolved through the indexer
+ * coordinates, or a wallet address must be resolved through the token source
  * first — that is `find`'s job. describeDiscoveryInput returns a label for
  * those inputs (so `display` redirects to `find`) and null for everything `display`
  * should handle itself. These pin that split so a future parser change can't

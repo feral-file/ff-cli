@@ -2,10 +2,9 @@
  * Utilities - Actual function implementations
  * Contains the real logic for querying NFTs and building playlists.
  *
- * Token data comes from the configured token source (token-source.ts):
- * the Feral File indexer by default, Raster when `tokenSource: "raster"` is
- * set. This module never names a vendor except to
- * phrase guidance that only makes sense for one of them.
+ * Token data comes from the configured token source (token-source.ts),
+ * which is Raster read through ff-source-resolver-service. This module never
+ * names a vendor: it sees only the TokenSource contract.
  */
 
 const chalk = require('chalk');
@@ -27,14 +26,6 @@ const printedTokenCountKeys = new Set();
 const MAX_LISTING = 100;
 
 /**
- * The indexer only knows wallets someone added in the Feral File app, so an
- * empty answer there means "not added yet". Raster is pre-indexed, so the
- * same advice would be wrong for it.
- */
-const ADD_ADDRESS_GUIDANCE =
-  '   → Add this address in the Feral File mobile app, then try again with the CLI.';
-
-/**
  * Check if an address looks like an EVM address.
  *
  * @param {string} address - Address string
@@ -42,18 +33,6 @@ const ADD_ADDRESS_GUIDANCE =
  */
 function isLikelyEvmAddress(address) {
   return /^0x[a-fA-F0-9]{40}$/.test(String(address || ''));
-}
-
-/**
- * printAddressGuidance prints the add-in-app hint, only where it applies.
- *
- * @param {Object} source - Active token source
- * @param {boolean} suppress - Caller will try another lookup first
- */
-function printAddressGuidance(source, suppress) {
-  if (!suppress && source.name === 'indexer') {
-    console.log(chalk.cyan(ADD_ADDRESS_GUIDANCE));
-  }
 }
 
 /**
@@ -144,7 +123,6 @@ async function queryTokensByContractAddress(contractAddress, quantity, duration,
  * @param {number|string} [quantity] - Number of tokens to select, or "all"
  * @param {number} [duration] - Explicit display seconds; omit for auto timing
  * @param {Object} [options]
- * @param {boolean} [options.suppressNotFoundGuidance] - Caller will try another lookup
  * @param {string[]} [options.includeContracts] - Contracts allowed in the playlist
  * @param {Object} [source] - Token source; defaults to the configured one
  * @returns {Promise<Array>} Array of DP-1 playlist items
@@ -156,7 +134,7 @@ async function queryTokensByAddress(
   options = {},
   source = getTokenSource()
 ) {
-  const { suppressNotFoundGuidance = false, includeContracts } = options;
+  const { includeContracts } = options;
   // A matching contract may first appear after the unfiltered quantity cutoff.
   const fetchAll =
     includeContracts !== undefined ||
@@ -173,7 +151,6 @@ async function queryTokensByAddress(
   if (listing.results.length === 0) {
     console.log(chalk.yellow(`   No tokens found for ${ownerAddress}`));
     reportSkips([], listing.skippedUnsupported);
-    printAddressGuidance(source, suppressNotFoundGuidance);
     return [];
   }
 
@@ -264,7 +241,7 @@ async function queryOwnerRequirement(ownerAddress, quantity, duration, source, i
     ownerAddress,
     quantity,
     duration,
-    { suppressNotFoundGuidance: isEvmAddress, includeContracts },
+    { includeContracts },
     source
   );
   if (ownerItems.length > 0 || !isEvmAddress || includeContracts) {
@@ -289,7 +266,6 @@ async function queryOwnerRequirement(ownerAddress, quantity, duration, source, i
     console.log(chalk.yellow(`   ${error.message}`));
     return [];
   }
-  printAddressGuidance(source, false);
   return [];
 }
 
@@ -297,7 +273,7 @@ async function queryOwnerRequirement(ownerAddress, quantity, duration, source, i
  * chainOfRequirement turns a build_playlist `blockchain` into a coordinate
  * chain, or '' when it names nothing.
  *
- * `eth` is spelled out because the indexer source reads `ethereum` only. Any
+ * `eth` is spelled out to the `ethereum` chain name the token source reads. Any
  * other name is passed on as written (trimmed, and lowercased unless it is a
  * CAIP-2 id, whose reference part is case-sensitive for Tezos).
  *
@@ -322,9 +298,9 @@ function chainOfRequirement(blockchain) {
  *
  * `blockchain` is passed to the token source as the coordinate's chain, not
  * checked against a list here: which networks resolve is the source's call
- * (TokenSource.lookupNetworks). The indexer source takes Ethereum and Tezos
- * mainnet; the Raster source also takes every network the source resolver
- * lists (`base`, `arbitrum`, `eip155:8453`, …). A network the source does not
+ * (TokenSource.lookupNetworks). The Raster source takes Ethereum and Tezos
+ * mainnet and every network the source resolver lists (`base`, `arbitrum`,
+ * `eip155:8453`, …). A network the source does not
  * take fails each token with the source's own reason, which
  * resolveCoordinates prints, and the build counts as missing.
  *

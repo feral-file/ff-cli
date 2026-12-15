@@ -2,16 +2,17 @@
  * Token source factory: the one place that decides which vendor answers.
  *
  * Commands call getTokenSource() and see only the TokenSource contract.
- * The Feral File indexer (ff-indexer-v2) is the default. Raster is opt-in with
- * `tokenSource: "raster"` (or FF_TOKEN_SOURCE=raster) while it is evaluated:
- * its data still has open bugs (feral-file#3546), so it is not the default
- * until they are fixed (owner decision, 2026-10-22). There is no fallback
- * between providers: one vendor answers a whole run (feral-file#3576).
+ * Raster, read through ff-source-resolver-service, is the only provider.
+ * The Feral File indexer (ff-indexer-v2) was removed when Feral File turned
+ * it off (owner decision, 2026-12-15): Raster became the default and nothing
+ * in ff-cli talks to indexer.feralfile.com any more. Do not add a fallback to
+ * another vendor here: one vendor answers a whole run (feral-file#3576), and a
+ * future provider (an art-catalog-service adapter, say) would be selected by
+ * `tokenSource`, not tried after Raster fails.
  */
 
 import { getTokenSourceConfig } from '../config';
 import type { TokenSourceConfig } from '../types';
-import { createIndexerTokenSource } from './token-source-indexer';
 import { createRasterTokenSource } from './token-source-raster';
 import type { TokenSource } from './token-source-contract';
 
@@ -21,13 +22,10 @@ export * from './token-source-contract';
  * createTokenSource builds the provider a configuration selects.
  *
  * @param config - Resolved token source configuration
- * @returns The selected provider
+ * @returns The Raster provider, the only one there is
  */
 export function createTokenSource(config: TokenSourceConfig): TokenSource {
-  if (config.source === 'raster') {
-    return createRasterTokenSource(config.ipfsGateways);
-  }
-  return createIndexerTokenSource();
+  return createRasterTokenSource(config.ipfsGateways);
 }
 
 /** getTokenSource builds the provider from the current configuration. */

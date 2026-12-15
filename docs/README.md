@@ -140,11 +140,11 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
   - Options: `-o, --output <path>`, `-l, --limit <n>` (default 1024 tokens, up to 10000), `--display`, `--no-display` (never cast; combine with `-y` to build and save without displaying; `-p`, `--play` and `--no-play` still work for existing scripts), `-d, --device <name>`, `--publish`, `-s, --server <index>`, `-y, --yes` (skip prompts; without `-o` or `--publish` it displays the playlist on a device, so add `--no-display` to skip casting), `--skip-verify`
   - Links, coordinates, series, and artist addresses are resolved by Feral File's source resolver, which reads Raster and the marketplaces; Neort links are read from Neort directly. A token builds its whole series when it belongs to one of distinct works; editions of one work build one item.
   - A wallet address picks one work by the artist or lists holdings when Raster finds no artist. Use `build` with `query_address` to query holdings directly.
-  - When the source resolver refuses or cannot be reached, `find` continues without it: one token instead of the whole series, and a wallet's holdings instead of an artist's works (see the Source resolver section of CONFIGURATION.md).
+  - When a source resolver lookup for the series or the artist fails, `find` falls back to one token instead of the whole series, and a wallet's holdings instead of an artist's works (see the Source resolver section of CONFIGURATION.md).
   - Without a terminal, pass `-y`: a question with no terminal to answer it fails with exit 1 and names the flag, rather than waiting or exiting 0 with nothing built
-- `enrich <file>` – Add missing artist, title, and thumbnail metadata to a playlist that already exists. Resolves each item by its `provenance.contract` and writes an inline Ref Manifest; `source`, `duration`, `title`, and `id` are never touched. Drops the signature when it changes anything, so re-sign afterwards. With the opt-in Raster token source no still image is supplied, so `enrich` adds artist and description but no thumbnail; thumbnails come from the default indexer source
+- `enrich <file>` – Add missing artist, title, and thumbnail metadata to a playlist that already exists. Resolves each item by its `provenance.contract` and writes an inline Ref Manifest; `source`, `duration`, `title`, and `id` are never touched. Drops the signature when it changes anything, so re-sign afterwards. Raster supplies no still image, so `enrich` adds artist and description but no thumbnail
   - DP-1 `evm` names a chain family rather than a network. An item whose contract carries `chainId` (DP-1 v1.2.0) is looked up on that network; an `evm` contract without one is skipped unless `--chain-id <caip2>` states the network, which is then written into those contracts. Getting that wrong attaches another artwork's metadata
-  - The default indexer source looks up Ethereum and Tezos mainnet only. The Raster token source also looks up every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today). An item on a network the source does not look up is reported, not looked up elsewhere
+  - Raster looks up Ethereum and Tezos mainnet and every network the source resolver lists at `GET /raster/chains` (Base, Arbitrum One, OP Mainnet, Zora and Shape today). An item on another network is reported, not looked up elsewhere
   - Options: `-o, --output <file>`, `--force` (replace existing manifests), `--chain-id <caip2>` (e.g. `eip155:1`), `-v, --verbose`
 - `publish <file>` – Publish a playlist to a feed server (runs `verify` before upload and rejects unsigned or broken playlists)
   - Options: `-s, --server <index>` (server index if multiple configured), `--replace` (replace the playlist already stored under this document id instead of creating a new one), `-k, --key <privateKey>` (signs the replace authorization; `--replace` only), `--key-file <path>` (the same key, read from a file)
@@ -225,7 +225,7 @@ cat params.json | ff-cli build -o playlist.json
 
 `params.json` should include `requirements` and optional `playlistSettings`. See `examples/params-example.json`. Each requirement has a `type`:
 
-- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. `blockchain` is `ethereum` or `tezos`; with the Raster token source it can also be another network the source resolver lists (`base`, `arbitrum`, `optimism`, `zora`, `shape`, or a CAIP-2 id such as `eip155:8453`). Omitting `tokenIds` asks for random tokens from the contract, which only the default indexer token source supports.
+- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. `blockchain` is `ethereum`, `tezos`, or another network the source resolver lists (`base`, `arbitrum`, `optimism`, `zora`, `shape`, or a CAIP-2 id such as `eip155:8453`). `tokenIds` is required: Raster cannot list a contract's tokens, so a requirement without them fails with a message saying so.
 - `feral_file_artwork` — `artworkId` (a Feral File public artwork id or `/exhibitions/artwork/{id}` URL)
 - `query_address` — `ownerAddress`, optional `quantity` (first matches in provider order), optional `includeContracts` (contract address allowlist applied before quantity)
 - `fetch_feed` — `playlistName`, `quantity`
@@ -258,8 +258,8 @@ copied from another document, or written before inline manifests existed has no
 and an empty tile in the app's grid — the app can draw a thumbnail from an
 image, video, or SVG source, but not from a live HTML work.
 
-`ff-cli enrich` fills that in from the configured token source (the Feral
-File indexer by default), keyed on each item's `provenance.contract`:
+`ff-cli enrich` fills that in from the token source (Raster, read through
+Feral File's source resolver), keyed on each item's `provenance.contract`:
 
 ```bash
 ff-cli enrich playlist.json

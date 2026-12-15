@@ -1,7 +1,7 @@
 /**
  * Unit tests for the playlist enrichment mapping.
  *
- * The token lookup is injected, so nothing here touches the FF indexer. That
+ * The token lookup is injected, so nothing here touches a token source. That
  * is deliberate and not merely convenient: a suite that reaches a live service
  * fails for reasons unrelated to the code under test, and the release pipeline
  * runs this suite (see the hermetic fix in find-command.test.ts).
@@ -17,7 +17,7 @@ import { describe, test } from 'node:test';
 import {
   enrichPlaylistManifests,
   type Dp1Playlist,
-  type IndexerItem,
+  type LookupItem,
   type TokenCoordinate,
 } from '../src/utilities/enrich-playlist';
 
@@ -57,22 +57,22 @@ function playlistOf(...items: Record<string, unknown>[]): Dp1Playlist {
 }
 
 /**
- * indexerReturning answers only the coordinates it is told to resolve, echoing
- * provenance the way the indexer does — checksummed address, DP-1 chain name —
+ * lookupReturning answers only the coordinates it is told to resolve, echoing
+ * provenance the way the token source does — checksummed address, DP-1 chain name —
  * and omitting everything else, exactly as the production filter does.
  */
-function indexerReturning(
+function lookupReturning(
   resolvable: Record<string, { manifest: unknown; address?: string }>,
   seen: TokenCoordinate[][] = []
 ) {
-  return async (tokens: TokenCoordinate[]): Promise<IndexerItem[]> => {
+  return async (tokens: TokenCoordinate[]): Promise<LookupItem[]> => {
     seen.push(tokens);
     return tokens
       .filter((token) => resolvable[token.tokenId])
       .map((token) => {
         const entry = resolvable[token.tokenId];
         return {
-          title: 'from indexer',
+          title: 'from token source',
           provenance: provenance(
             entry.address ?? token.contractAddress,
             token.tokenId,
@@ -80,16 +80,16 @@ function indexerReturning(
             token.standard ?? 'erc721'
           ),
           inlineManifest: entry.manifest,
-        } as IndexerItem;
+        } as LookupItem;
       });
   };
 }
 
 /** hit resolves every coordinate handed to it. */
 function hit(seen: TokenCoordinate[][] = []) {
-  return async (tokens: TokenCoordinate[]): Promise<IndexerItem[]> => {
+  return async (tokens: TokenCoordinate[]): Promise<LookupItem[]> => {
     seen.push(tokens);
-    // Echo the chain that was asked for. canonicalChain folds the indexer's
+    // Echo the chain that was asked for. canonicalChain folds the token source's
     // "ethereum" back to DP-1 "evm", so echoing keeps both families matching.
     // The standard is echoed the way the client does: asserted, else detected.
     return tokens.map((token) => ({
@@ -125,16 +125,16 @@ describe('enrichPlaylistManifests', () => {
     }
   });
 
-  // F3: the tombstone reads the manifest before item.title, so an indexer
+  // F3: the tombstone reads the manifest before item.title, so a token source
   // title would change the displayed label while item.title looked preserved.
   test("keeps the curator's title as the manifest title", async () => {
     const playlist = playlistOf(item({ title: 'Pre-Process' }));
     await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
-    assert.equal(metadata.title, 'Pre-Process', 'indexer title must not win');
+    assert.equal(metadata.title, 'Pre-Process', 'token source title must not win');
   });
 
-  test('uses the indexer title when the item has none', async () => {
+  test('uses the token source title when the item has none', async () => {
     const playlist = playlistOf(item({ title: '' }));
     await enrichPlaylistManifests(playlist, hit(), { chainId: 'eip155:1' });
     const metadata = playlist.items?.[0].inlineManifest?.metadata as Record<string, unknown>;
@@ -155,7 +155,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'b', title: 'B', provenance: provenance('0xbbb', '2') })
     );
     // Only B resolves; the array comes back with one entry, not two.
-    const lookup = indexerReturning({ '2': { manifest: manifestNamed('B work', 'Artist B') } });
+    const lookup = lookupReturning({ '2': { manifest: manifestNamed('B work', 'Artist B') } });
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 1);
     assert.equal(playlist.items?.[0].inlineManifest, undefined, 'A must stay unlabelled');
@@ -171,7 +171,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'a', title: 'A', provenance: provenance('0xaaa', '1') }),
       item({ id: 'b', title: 'B', provenance: provenance('0xbbb', '2') })
     );
-    const lookup = async (tokens: TokenCoordinate[]): Promise<IndexerItem[]> =>
+    const lookup = async (tokens: TokenCoordinate[]): Promise<LookupItem[]> =>
       [...tokens].reverse().map((token) => ({
         provenance: provenance(token.contractAddress, token.tokenId, 'evm'),
         inlineManifest: manifestNamed(`work ${token.tokenId}`, `Artist ${token.tokenId}`),
@@ -187,7 +187,7 @@ describe('enrichPlaylistManifests', () => {
     const playlist = playlistOf(
       item({ provenance: provenance('0xabcdefabcdefabcdefabcdefabcdefabcdefabcd', '1') })
     );
-    const lookup = indexerReturning({
+    const lookup = lookupReturning({
       '1': { manifest: MANIFEST, address: '0xABCDEFabcdefABCDEFabcdefABCDEFabcdefABCD' },
     });
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -196,7 +196,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('drops a response that carries no usable provenance', async () => {
     const playlist = playlistOf(item());
-    const lookup = async (): Promise<IndexerItem[]> => [{ inlineManifest: MANIFEST }];
+    const lookup = async (): Promise<LookupItem[]> => [{ inlineManifest: MANIFEST }];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
     assert.equal(result.enriched, 0);
     assert.equal(result.skipped[0].reason, 'not-indexed');
@@ -249,7 +249,7 @@ describe('enrichPlaylistManifests', () => {
     assert.ok(playlist.items?.[2].inlineManifest);
   });
 
-  // F1: the indexer derives the manifest id from the coordinate, so two items
+  // F1: the token source derives the manifest id from the coordinate, so two items
   // of one artwork share it. Overriding the title without changing the id
   // would produce two documents claiming to be the same cached manifest.
   test('gives distinct manifest ids to repeated coordinates with distinct titles', async () => {
@@ -277,7 +277,7 @@ describe('enrichPlaylistManifests', () => {
   });
 
   test('gives identical payloads one identity', async () => {
-    // The id follows the payload rather than the indexer's coordinate-derived
+    // The id follows the payload rather than the token source's coordinate-derived
     // value, so two runs over the same content agree and two different
     // payloads never collide.
     const first = playlistOf(item({ title: 'Pre-Process #0' }));
@@ -295,8 +295,8 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'a', title: 'A', provenance: provenance('0xaaa', '1') }),
       item({ id: 'b', title: 'B', provenance: provenance('0xbbb', '2') })
     );
-    const lookup = async (): Promise<IndexerItem[]> => [
-      // Resolved, but the indexer had only a title, so no manifest was built.
+    const lookup = async (): Promise<LookupItem[]> => [
+      // Resolved, but the token source had only a title, so no manifest was built.
       { provenance: provenance('0xaaa', '1', 'evm') },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -306,11 +306,11 @@ describe('enrichPlaylistManifests', () => {
   });
 
   // F1: resolveStillUri blanks a still equal to the source it was handed —
-  // the indexer's source, not the curator's. A live HTML item then ends up
+  // the token source's source, not the curator's. A live HTML item then ends up
   // with no thumbnail, which is the empty grid tile this command exists to fix.
-  test('recovers a still the indexer suppressed against its own source', async () => {
+  test('recovers a still the token source suppressed against its own source', async () => {
     const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       {
         provenance: provenance('0xabc', '1', 'evm'),
         still: 'https://cdn.example/still.png',
@@ -332,7 +332,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('builds a thumbnail-only manifest when the still was all there was', async () => {
     const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: 'https://cdn.example/still.png' },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -347,7 +347,7 @@ describe('enrichPlaylistManifests', () => {
   test('does not invent a thumbnail when the sources agree', async () => {
     const shared = 'https://generator.example/live.html';
     const playlist = playlistOf(item({ source: shared }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: shared },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -357,7 +357,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('leaves an existing thumbnail alone', async () => {
     const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       {
         provenance: provenance('0xabc', '1', 'evm'),
         still: 'https://cdn.example/other.png',
@@ -380,7 +380,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('ignores a non-http still', async () => {
     const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), still: 'ipfs://QmSomething' },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -390,7 +390,7 @@ describe('enrichPlaylistManifests', () => {
   // F3: a recovered thumbnail changes content, so it must change identity too.
   test('re-keys a manifest whose thumbnail was recovered', async () => {
     const withStill = playlistOf(item({ source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       {
         provenance: provenance('0xabc', '1', 'evm'),
         still: 'https://cdn.example/still.png',
@@ -454,7 +454,7 @@ describe('enrichPlaylistManifests', () => {
   });
 
   // Without `networks` only Ethereum and Tezos mainnet are looked up (the
-  // indexer source's reach). Looking a Base work up on Ethereum is exactly the
+  // a token source's reach). Looking a Base work up on Ethereum is exactly the
   // wrong-artwork failure DP-1 v1.2.0 exists to prevent, so it is reported,
   // not attempted.
   test('does not look up a network the token source cannot reach', async () => {
@@ -526,14 +526,14 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(result.enriched, 1);
   });
 
-  // The indexer prefers animation_url over image_url, so its source is often
+  // The token source prefers animation_url over image_url, so its source is often
   // live HTML, and its stills are often extensionless CDN URLs. Neither a
   // suffix nor the source itself is evidence of a still; only the still the
-  // indexer names is.
-  test('never infers a still from the indexer source, whatever it looks like', async () => {
+  // token source names is.
+  test('never infers a still from the token source source, whatever it looks like', async () => {
     for (const source of ['https://cdn.example/other.html', 'https://cdn.example/other.png']) {
       const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-      const lookup = async (): Promise<IndexerItem[]> => [
+      const lookup = async (): Promise<LookupItem[]> => [
         { provenance: provenance('0xabc', '1', 'evm'), source },
       ];
       const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -542,7 +542,7 @@ describe('enrichPlaylistManifests', () => {
     }
   });
 
-  test("takes the indexer's still on its word, extension or not", async () => {
+  test("takes the token source's still on its word, extension or not", async () => {
     for (const still of [
       'https://cdn.example/art?id=1',
       'https://cdn.example/still.png?w=1080',
@@ -550,7 +550,7 @@ describe('enrichPlaylistManifests', () => {
       'https://cdn.example/work.mp4',
     ]) {
       const playlist = playlistOf(item({ source: 'https://generator.example/live.html' }));
-      const lookup = async (): Promise<IndexerItem[]> => [
+      const lookup = async (): Promise<LookupItem[]> => [
         { provenance: provenance('0xabc', '1', 'evm'), still },
       ];
       const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -562,7 +562,7 @@ describe('enrichPlaylistManifests', () => {
 
   // F3: --force can bring a changed artist or description while the title and
   // thumbnail stay put; the id must follow the whole payload.
-  test('re-keys when the indexer changes an artist under --force', async () => {
+  test('re-keys when the token source changes an artist under --force', async () => {
     const base = {
       refVersion: '1.1.0',
       id: 'ref-shared',
@@ -570,7 +570,7 @@ describe('enrichPlaylistManifests', () => {
       locale: 'en',
     };
     const playlist = playlistOf(item({ title: 'Pre-Process', inlineManifest: { ...base } }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       {
         provenance: provenance('0xabc', '1', 'evm'),
         inlineManifest: {
@@ -606,7 +606,7 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(result.enriched, 1, 'tezos is unambiguous');
   });
 
-  // The indexer keys ERC-721 and ERC-1155 under different CIDs and cannot
+  // The token source keys ERC-721 and ERC-1155 under different CIDs and cannot
   // tell them apart from an address, so the standard the playlist asserts has
   // to reach the lookup or an ERC-1155 work is queried as ERC-721 and lost.
   test('carries the asserted token standard into the lookup', async () => {
@@ -630,7 +630,7 @@ describe('enrichPlaylistManifests', () => {
     assert.equal('standard' in second, false, 'no assertion, no key: detection decides');
   });
 
-  // The indexer keys ERC-721 and ERC-1155 separately, so a hybrid contract can
+  // The token source keys ERC-721 and ERC-1155 separately, so a hybrid contract can
   // hold both at one token id. Two items asserting different standards for one
   // coordinate are two lookups, and each answer reaches only its own item.
   test('keeps two standards at one coordinate apart', async () => {
@@ -639,7 +639,7 @@ describe('enrichPlaylistManifests', () => {
       item({ id: 'a', title: 'A', provenance: provenance('0xaaa', '1', 'evm', 'erc721') }),
       item({ id: 'b', title: 'B', provenance: provenance('0xaaa', '1', 'evm', 'erc1155') })
     );
-    const lookup = async (tokens: TokenCoordinate[]): Promise<IndexerItem[]> => {
+    const lookup = async (tokens: TokenCoordinate[]): Promise<LookupItem[]> => {
       seen.push(tokens);
       // Only the ERC-1155 row exists; the ERC-721 lookup misses.
       return tokens
@@ -662,7 +662,7 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(result.skipped[0].reason, 'not-indexed');
   });
 
-  test('an unasserted standard correlates with the detected one the indexer echoes', async () => {
+  test('an unasserted standard correlates with the detected one the token source echoes', async () => {
     const playlist = playlistOf(
       item({
         id: 'a',
@@ -685,7 +685,7 @@ describe('enrichPlaylistManifests', () => {
   // item may carry no title at all, and then the tombstone shows nothing.
   test('synthesizes a title-only manifest when the item has no title', async () => {
     const playlist = playlistOf(item({ title: undefined }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), title: 'Pre-Process #0' },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -697,7 +697,7 @@ describe('enrichPlaylistManifests', () => {
 
   test('does not synthesize a title-only manifest when the item has a title', async () => {
     const playlist = playlistOf(item({ title: 'Pre-Process' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       { provenance: provenance('0xabc', '1', 'evm'), title: 'Pre-Process #0' },
     ];
     const result = await enrichPlaylistManifests(playlist, lookup, { chainId: 'eip155:1' });
@@ -705,9 +705,9 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(result.skipped[0].reason, 'no-metadata');
   });
 
-  test("a still-only manifest takes the indexer's title when the item has none", async () => {
+  test("a still-only manifest takes the token source's title when the item has none", async () => {
     const playlist = playlistOf(item({ title: '', source: 'https://generator.example/live.html' }));
-    const lookup = async (): Promise<IndexerItem[]> => [
+    const lookup = async (): Promise<LookupItem[]> => [
       {
         provenance: provenance('0xabc', '1', 'evm'),
         title: 'Pre-Process #0',
@@ -755,7 +755,7 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(result.skipped[0].reason, 'no-provenance');
   });
 
-  test("translates the DP-1 chain name into the indexer's", async () => {
+  test("translates the DP-1 chain name into the token source's", async () => {
     const seen: TokenCoordinate[][] = [];
     await enrichPlaylistManifests(playlistOf(item()), hit(seen), { chainId: 'eip155:1' });
     assert.equal(seen[0][0].chain, 'ethereum');
@@ -817,7 +817,7 @@ describe('enrichPlaylistManifests', () => {
     assert.equal(playlist.signature, 'ed25519:deadbeef');
   });
 
-  test('does not call the indexer when there is nothing to resolve', async () => {
+  test('does not call the token source when there is nothing to resolve', async () => {
     const playlist = playlistOf(item({ inlineManifest: MANIFEST }));
     let called = false;
     await enrichPlaylistManifests(playlist, async () => {
