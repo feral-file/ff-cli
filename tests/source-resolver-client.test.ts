@@ -14,6 +14,7 @@ import {
   SourceResolverUnavailableError,
   isSourceResolverUnavailable,
   serviceRequest,
+  sourceResolverKey,
   sourceResolverUrl,
 } from '../src/utilities/source-resolver-client';
 import {
@@ -170,8 +171,15 @@ describe('serviceRequest error split', () => {
   });
 
   // Every token lookup goes through the service, so a build from source,
-  // which carries no key, must be told how to supply one.
-  test('a refusal with no key sent says how to supply one', async () => {
+  // which carries no key, must be told how to supply one. A release build has
+  // the key baked in (scripts/write-source-resolver-key.js runs before
+  // `npm publish`, whose prepublishOnly runs these tests), so it can never
+  // send none and this case does not exist there.
+  test('a refusal with no key sent says how to supply one', async (t) => {
+    if (sourceResolverKey()) {
+      t.skip('this build carries a baked client key');
+      return;
+    }
     respondWith(() =>
       json({ kind: 'error', code: 'INVALID_INPUT', message: 'Unauthorized.' }, 400)
     );
