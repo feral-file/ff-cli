@@ -143,8 +143,12 @@ export async function resolveFindTarget(
     return degradeOrFail(error as Error, local);
   }
   const fromWork = targetFromWork(work);
-  if (isMembershipPage(input, parsed) && !namesWholeSeries(work)) {
-    return (await resolvePageTokens(input, parsed.kind)) ?? fromWork;
+  // A feralfile.com list page is read from its own playlist even when `/work`
+  // could list it as a series: `/series` names tokens only, so it would drop
+  // the works with no Ethereum or Tezos token (owner, 2026-12-16).
+  const ownPlaylist = parsed.kind === 'ff-url';
+  if (isMembershipPage(input, parsed) && (ownPlaylist || !namesWholeSeries(work))) {
+    return pageListOr(input, parsed.kind, fromWork);
   }
   return fromWork ?? (local ? single(local, work.diag) : resolvePageTokens(input, parsed.kind));
 }
@@ -186,7 +190,8 @@ const FERAL_FILE_ARTWORK_PATH = /^(?:exhibitions\/artwork|artworks)\/[A-Za-z0-9]
 /**
  * namesWholeSeries reports whether `/work` said the link itself is a whole
  * series it can list (`show: 'all'`): `/series` then holds exactly the
- * page's works, so `/tokens` is not needed.
+ * page's works, so `/tokens` is not needed. A feralfile.com page is the
+ * exception: its series can hold works `/series` cannot name (resolveFindTarget).
  *
  * @param result - The `/work` answer
  * @returns true for a whole-series card with a slug
@@ -294,6 +299,35 @@ function buildableCoords(chain: string, contract: string, tokenId: string): Toke
 /** single builds a one-token target the service answered for, with its notes. */
 function single(coords: TokenCoords, notes: string[]): DirectTarget {
   return { kind: 'single', coords, degraded: false, notes };
+}
+
+/**
+ * pageListOr builds a list page from its `/tokens` playlist, falling back to
+ * what `/work` named when the page has no list to give: `/tokens` refuses the
+ * link, lists nothing, or is not answering.
+ *
+ * @param input - The page URL
+ * @param kind - parseFindInput's kind for the page
+ * @param fromWork - What `/work` named, or null
+ * @returns The page's list, else `fromWork`
+ * @throws SourceResolverUnavailableError when `/tokens` is not answering and
+ *   `/work` named nothing
+ */
+async function pageListOr(
+  input: string,
+  kind: ParsedFindInput['kind'],
+  fromWork: ResolvedTarget | null
+): Promise<ResolvedTarget | null> {
+  try {
+    return (await resolvePageTokens(input, kind)) ?? fromWork;
+  } catch (error) {
+    if (!isSourceResolverUnavailable(error) || !fromWork) {
+      throw error;
+    }
+    console.log(chalk.yellow(`  ${(error as Error).message}`));
+    console.log(chalk.dim("  Falling back to the resolver's card for this link."));
+    return fromWork;
+  }
 }
 
 /**

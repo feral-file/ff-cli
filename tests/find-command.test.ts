@@ -630,13 +630,16 @@ describe('find command — links only the service can read', () => {
             series: true,
             work: { title: 'Mock Series', seriesSlug: 'ff:mock-series', tokenId: '', show: 'all' },
           })
-        : seriesPage(['21', '22']);
+        : call.path === '/tokens'
+          ? { body: { title: 'Mock Series', items: [] } }
+          : seriesPage(['21', '22']);
     const result = await runFind([link], { stdin: 'n\n' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /Test Artist — Test Series/);
     assert.match(result.stdout, /Build playlist with 2 tokens\?/);
     assert.equal(serviceCalls[0].query.get('url'), link);
-    assert.equal(serviceCalls[1].query.get('slug'), 'ff:mock-series');
+    assert.deepEqual(paths(), ['/work', '/tokens', '/series']);
+    assert.equal(serviceCalls[2].query.get('slug'), 'ff:mock-series');
   });
 
   test('the service not answering for a raster.art link says only it can resolve it', async () => {
@@ -706,6 +709,53 @@ describe('find command — links only the service can read', () => {
     const saved = result.files['show.json'];
     assert.deepEqual(saved.items, items);
     assert.deepEqual(saved.defaults, { duration: 7 });
+  });
+
+  for (const answer of ['lists', 'refuses', 'is down']) {
+    test(`a Feral File series /work calls a whole series is read from /tokens, which ${answer}`, async () => {
+      const link = 'https://feralfile.com/series/mock-series';
+      handler = (call) => {
+        if (call.path === '/work') {
+          return workCard({ series: true, work: { show: 'all', tokenId: '' } });
+        }
+        if (call.path === '/series') {
+          return seriesPage(['1', '2']);
+        }
+        if (answer === 'lists') {
+          return {
+            body: {
+              title: 'Mock Series',
+              items: ['a', 'b', 'c'].map((name) => ({ source: `https://example.com/${name}` })),
+            },
+          };
+        }
+        return answer === 'refuses'
+          ? { status: 400, body: { code: 'NOT_FOUND', message: 'no tokens' } }
+          : { status: 502, body: { code: 'UPSTREAM_UNAVAILABLE', message: 'down' } };
+      };
+      const result = await runFind([link], { stdin: 'n\n' });
+      assert.equal(result.code, 0, result.stderr);
+      if (answer === 'lists') {
+        assert.match(result.stdout, /Build playlist with 3 works\?/);
+        assert.deepEqual(paths(), ['/work', '/tokens']);
+      } else {
+        assert.match(result.stdout, /Build playlist with 2 tokens\?/);
+        assert.deepEqual(paths(), ['/work', '/tokens', '/series']);
+      }
+    });
+  }
+
+  test('a delivered data: source is kept and reported', async () => {
+    const link = 'https://feralfile.com/exhibitions/mock-show';
+    const items = [{ source: 'data:text/html,hi' }, { source: 'https://example.com/a.png' }];
+    handler = (call) =>
+      call.path === '/work'
+        ? workCard({ work: { chain: 'other', contract: '', tokenId: '', series: '' } })
+        : { body: { title: 'Show', items } };
+    const result = await runFind([link, '--output', 'show.json']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Kept 1 work the FF1 may not load/);
+    assert.deepEqual(result.files['show.json'].items, items);
   });
 
   test("a Verse series Raster does not index lists every work /tokens lists, not /work's representative", async () => {

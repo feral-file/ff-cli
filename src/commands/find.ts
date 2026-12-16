@@ -23,6 +23,7 @@ import {
   type ResolvedToken,
   type TokenSource,
 } from '../utilities/token-source';
+import { isUsableSourceUrl } from '../utilities/token-item';
 
 // playlist-builder is still CommonJS; require keeps interop simple.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -325,6 +326,7 @@ async function runPlaylistFind(
   if (userLimit === Number.POSITIVE_INFINITY && hasMore) {
     reportDefaultCap('This page', 'works');
   }
+  reportDoubtfulSources(items);
   const shouldBuild =
     !!options.yes || !!options.output || (await confirmMakePlaylist(items.length, hasMore, 'work'));
   if (!shouldBuild) {
@@ -332,6 +334,24 @@ async function runPlaylistFind(
     return;
   }
   await saveFindPlaylist(items, target.title, options, target.defaults ?? null);
+}
+
+/**
+ * reportDoubtfulSources warns about delivered sources ff-cli would not build
+ * an item from itself (isUsableSourceUrl: a data: URI, or a very long URL).
+ * DP-1 allows both, so the items stay; the FF1 may not load them.
+ *
+ * @param items - The page's items
+ */
+function reportDoubtfulSources(items: Record<string, unknown>[]): void {
+  const count = items.filter((item) => !isUsableSourceUrl(item.source)).length;
+  if (count > 0) {
+    console.log(
+      chalk.yellow(
+        `  Kept ${count} work${count === 1 ? '' : 's'} the FF1 may not load (a data: URI, or a source over 1024 characters).`
+      )
+    );
+  }
 }
 
 /** reportDefaultCap says a build stopped at the default cap and names the way past it. */
