@@ -483,7 +483,7 @@ function generatePlaylistTitle(items) {
  */
 async function buildDP1Playlist(paramsOrItems, options = {}) {
   // Handle both object parameter and legacy separate parameters
-  let items, title, slug, deterministicMode, fixedTimestamp, fixedId;
+  let items, title, slug, deterministicMode, fixedTimestamp, fixedId, defaults;
 
   if (
     paramsOrItems &&
@@ -492,7 +492,7 @@ async function buildDP1Playlist(paramsOrItems, options = {}) {
     paramsOrItems.items
   ) {
     // New style: single object parameter
-    ({ items, title, slug, deterministicMode, fixedTimestamp, fixedId } = paramsOrItems);
+    ({ items, title, slug, deterministicMode, fixedTimestamp, fixedId, defaults } = paramsOrItems);
   } else {
     // Legacy style: separate parameters
     items = paramsOrItems;
@@ -535,12 +535,18 @@ async function buildDP1Playlist(paramsOrItems, options = {}) {
   // duration already, and a playlist-level default would make conformant
   // players time-cut items that intentionally omit duration to play
   // their natural length (DP-1 §4.1 end-of-stream advance).
-  const playlistBuilder = new PlaylistBuilder()
-    .title(title)
-    .slug(slug)
-    .defaultDisplay(buildDefaultDisplay())
-    .defaultLicense('token')
-    .items(items);
+  const playlistBuilder = new PlaylistBuilder().title(title).slug(slug).items(items);
+
+  // `defaults` is what every item inherits (DP-1 §3.1). Omitted: these are
+  // items ff-cli built, so ff-cli's own defaults apply. An object: the items
+  // came from another playlist and keep that playlist's defaults. null: that
+  // playlist declared none, and adding ours would give its items a display
+  // and a license they never had.
+  if (defaults === undefined) {
+    playlistBuilder.defaultDisplay(buildDefaultDisplay()).defaultLicense('token');
+  } else if (defaults !== null) {
+    playlistBuilder.defaults(defaults);
+  }
 
   if (deterministicMode && fixedId) {
     playlistBuilder.id(fixedId);

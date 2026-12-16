@@ -261,28 +261,27 @@ export async function lookupRasterTokensOwned(
   };
 }
 
-/** PageTokens is what `GET /tokens` says a page holds: its title and its tokens' coordinates. */
-export interface PageTokens {
+/**
+ * PagePlaylist is what `GET /tokens` says a page holds: the parts of the DP-1
+ * playlist that `find` carries into its own. Items are exactly as delivered.
+ */
+export interface PagePlaylist {
   title: string;
-  coords: TokenRef[];
+  /** The playlist's DP-1 `defaults`, which its items inherit; absent when it declares none. */
+  defaults?: Record<string, unknown>;
+  items: Record<string, unknown>[];
 }
 
-/** PlaylistItemProvenance is the part of a `/tokens` playlist item that names its token. */
-interface PlaylistItemProvenance {
-  provenance?: {
-    contract?: { chain?: string; chainId?: string; address?: string; tokenId?: string };
-  };
-}
-
-/** TokensPlaylist is the part of a `/tokens` playlist this module reads. */
-interface TokensPlaylist {
+/** TokensBody is the part of a `/tokens` playlist this module reads. */
+interface TokensBody {
   title?: string;
-  items?: PlaylistItemProvenance[];
+  defaults?: Record<string, unknown>;
+  items?: Record<string, unknown>[];
 }
 
 /** PageAnswer is one `/tokens` answer: what it lists and what it still leaves out. */
 interface PageAnswer {
-  page: PageTokens;
+  page: PagePlaylist;
   pending: number;
 }
 
@@ -299,36 +298,31 @@ interface PageAnswer {
 export const MAX_PAGE_TOKENS_REQUESTS = 10;
 
 /**
- * lookupPageTokens asks the service which tokens a marketplace page shows,
- * for the pages `/work` cannot express as one work or one series: a
- * collection, a Feral File show, a fxhash or OpenSea project by its slug.
+ * lookupPagePlaylist asks the service which works a page shows, for the pages
+ * `/work` cannot express as one work or one series: a collection, a Feral File
+ * show, a fxhash or OpenSea project by its slug.
  *
- * `/tokens` answers with a signed DP-1 playlist the service built, and the
- * service leaves out a token it could not build an item for, so membership
- * read here can be short of the page's. That is a known gap: the service has
- * no route that lists a page's coordinates losslessly, and adding one there
- * is the fix, not reconstructing membership here. Only each item's
- * `provenance.contract` is read: ff-cli builds its own items through
- * its configured token source (one vendor per run), so the service's items
- * are not reused. DP-1 names Ethereum `evm`; the service builds Ethereum and Tezos only, so
- * `evm` is mapped back to Ethereum here.
+ * `/tokens` answers with a DP-1 playlist, and `find` takes its items as
+ * delivered. DP-1 requires only `source` of an item, so an item with no token
+ * behind it (an off-chain work, a Bitmark work, a plain URL) is a work of the
+ * page like any other: nothing here filters on `provenance` or rebuilds an
+ * item from it (feral-file/ff-source-resolver#30).
  *
- * A long page also arrives in parts: the service reads a capped number of
- * tokens per request, leaves the unread ones out, and says how many in
- * `X-Tokens-Pending`, keeping its progress for the next request. This asks
- * again while that count falls, up to MAX_PAGE_TOKENS_REQUESTS requests, and
- * returns the longest answer read, because the service's progress lives in a
- * shared cache a concurrent request can overwrite, so a later answer can be
- * shorter. A follow-up that does not lower the count ends the loop (the
- * service waits out a failing token for 30 s, so an immediate retry only
- * spends its Raster budget), and so does a follow-up that fails: the first
- * answer was a usable page, and a later 429 must not cost it.
+ * A long page may arrive in parts: the service says how many works are still
+ * unread in `X-Tokens-Pending`, keeping its progress for the next request.
+ * This asks again while that count falls, up to MAX_PAGE_TOKENS_REQUESTS
+ * requests, and returns the longest answer read, because the service's
+ * progress lives in a shared cache a concurrent request can overwrite, so a
+ * later answer can be shorter. A follow-up that does not lower the count ends
+ * the loop (the service waits out a failing token for 30 s, so an immediate
+ * retry only spends its Raster budget), and so does a follow-up that fails:
+ * the first answer was a usable page, and a later 429 must not cost it.
  *
  * @param input - The page URL
- * @returns The playlist title and the coordinates on Ethereum and Tezos
+ * @returns The playlist title, defaults and items
  * @throws Error with the service's message when it cannot resolve the page
  */
-export async function lookupPageTokens(input: string): Promise<PageTokens> {
+export async function lookupPagePlaylist(input: string): Promise<PagePlaylist> {
   let latest = await requestPageTokens(input);
   let best = latest;
   let requests = 1;
@@ -338,14 +332,14 @@ export async function lookupPageTokens(input: string): Promise<PageTokens> {
       next = await requestPageTokens(input);
     } catch (error) {
       logger.debug(
-        `[source-resolver] /tokens follow-up failed; keeping ${best.page.coords.length} tokens: ${(error as Error).message}`
+        `[source-resolver] /tokens follow-up failed; keeping ${best.page.items.length} items: ${(error as Error).message}`
       );
       break;
     }
     requests++;
     const progressed = next.pending < latest.pending;
     latest = next;
-    if (next.page.coords.length >= best.page.coords.length) {
+    if (next.page.items.length >= best.page.items.length) {
       best = next;
     }
     if (!progressed) {
@@ -364,50 +358,57 @@ export async function lookupPageTokens(input: string): Promise<PageTokens> {
  * requestPageTokens makes one `GET /tokens` call for a page.
  *
  * @param input - The page URL
- * @returns The coordinates it lists and the tokens it says are still pending
+ * @returns The playlist it lists and the works it says are still pending
  * @throws Error with the service's message when it cannot resolve the page
  */
 async function requestPageTokens(input: string): Promise<PageAnswer> {
-  const { body, headers } = await serviceResponse<TokensPlaylist>({
+  const { body, headers } = await serviceResponse<TokensBody>({
     path: '/tokens',
     query: { url: input },
     timeoutMs: TOKENS_TIMEOUT_MS,
   });
   return {
-    page: { title: body?.title ?? '', coords: playlistCoords(body) },
+    page: {
+      title: body?.title ?? '',
+      defaults: body?.defaults,
+      items: body?.items ?? [],
+    },
     pending: tokensPending(headers),
   };
 }
 
+/** ItemContract is the part of a DP-1 item that names its token, when it has one. */
+interface ItemContract {
+  provenance?: {
+    contract?: { chain?: string; chainId?: string; address?: string; tokenId?: string };
+  };
+}
+
 /**
- * playlistCoords reads each item's `provenance.contract` as Ethereum or Tezos
- * coordinates, skipping items on other chains or without a full contract.
+ * itemCoords reads an item's `provenance.contract` as Ethereum or Tezos
+ * coordinates, or null when it names none. DP-1 makes `provenance` and every
+ * contract field optional, so null is an ordinary answer and says nothing
+ * against the item; callers use this only to choose what else to look up.
  *
  * A declared `chainId` (DP-1 v1.2.0 §6) decides: Ethereum and Tezos mainnet
- * are read, any other network is skipped, because the lookups that follow
- * can only reach those two. A contract with no chainId is the service's own
- * pre-v1.2.0 answer to a mainnet query, so `evm` there is read as Ethereum:
- * the §6 legacy heuristic, used only to choose what to look up. The items
- * built from the lookup take their network from the provider's row, never
- * from this guess.
+ * are read, any other network is not, because the lookups that follow can
+ * only reach those two. A contract with no chainId is a pre-v1.2.0 answer to a
+ * mainnet query, so `evm` there is read as Ethereum: the §6 legacy heuristic.
  *
- * @param playlist - The `/tokens` playlist
- * @returns The coordinates, in item order
+ * @param item - A DP-1 playlist item
+ * @returns The coordinates, or null
  */
-function playlistCoords(playlist: TokensPlaylist | null): TokenRef[] {
-  const coords: TokenRef[] = [];
-  for (const item of playlist?.items ?? []) {
-    const contract = item.provenance?.contract;
-    const declared = contract?.chainId;
-    if (declared && declared !== ETHEREUM_MAINNET && declared !== TEZOS_MAINNET) {
-      continue;
-    }
-    const chain = contract?.chain === 'evm' ? 'ethereum' : contract?.chain;
-    if ((chain === 'ethereum' || chain === 'tezos') && contract?.address && contract?.tokenId) {
-      coords.push({ chain, contract: contract.address, tokenId: contract.tokenId });
-    }
+export function itemCoords(item: Record<string, unknown>): TokenRef | null {
+  const contract = (item as ItemContract).provenance?.contract;
+  const declared = contract?.chainId;
+  if (declared && declared !== ETHEREUM_MAINNET && declared !== TEZOS_MAINNET) {
+    return null;
   }
-  return coords;
+  const chain = contract?.chain === 'evm' ? 'ethereum' : contract?.chain;
+  if ((chain === 'ethereum' || chain === 'tezos') && contract?.address && contract?.tokenId) {
+    return { chain, contract: contract.address, tokenId: contract.tokenId };
+  }
+  return null;
 }
 
 /**

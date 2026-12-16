@@ -21,7 +21,8 @@ import {
   MAX_PAGE_TOKENS_REQUESTS,
   feralFileArtworkLink,
   lookupFeralFileArtwork,
-  lookupPageTokens,
+  itemCoords,
+  lookupPagePlaylist,
   lookupRasterArtistWorks,
   lookupRasterTokens,
   lookupSeriesPage,
@@ -264,30 +265,35 @@ describe('route wrappers', () => {
     assert.equal(seen[1].url.searchParams.get('after'), 'c1');
   });
 
-  test('lookupPageTokens reads Ethereum and Tezos coordinates off a /tokens playlist', async () => {
-    respondWith(() =>
-      json({
-        title: 'A Collection',
-        items: [
-          { provenance: { contract: { chain: 'evm', address: '0xAbc', tokenId: '1' } } },
-          { provenance: { contract: { chain: 'tezos', address: 'KT1x', tokenId: '2' } } },
-          { provenance: { contract: { chain: 'bitmark', address: 'b', tokenId: '3' } } },
-          { source: 'https://example.com/no-provenance.png' },
-        ],
-      })
-    );
-    assert.deepEqual(await lookupPageTokens('https://objkt.com/collections/KT1x'), {
-      title: 'A Collection',
-      coords: [
-        { chain: 'ethereum', contract: '0xAbc', tokenId: '1' },
-        { chain: 'tezos', contract: 'KT1x', tokenId: '2' },
-      ],
+  test('lookupPagePlaylist returns every item of a /tokens playlist as delivered', async () => {
+    const items = [
+      { provenance: { contract: { chain: 'evm', address: '0xAbc', tokenId: '1' } }, source: 'a' },
+      { provenance: { contract: { chain: 'bitmark', tokenId: 'b1' } }, source: 'b' },
+      { source: 'https://example.com/no-provenance.png' },
+    ];
+    respondWith(() => json({ title: 'A Show', defaults: { license: 'open' }, items }));
+    assert.deepEqual(await lookupPagePlaylist('https://feralfile.com/exhibitions/x'), {
+      title: 'A Show',
+      defaults: { license: 'open' },
+      items,
     });
     assert.equal(seen[0].url.pathname, '/tokens');
   });
+
+  test('itemCoords names only Ethereum and Tezos mainnet tokens', () => {
+    const at = (contract: object) => itemCoords({ source: 's', provenance: { contract } });
+    assert.deepEqual(at({ chain: 'evm', address: '0xA', tokenId: '1' }), {
+      chain: 'ethereum',
+      contract: '0xA',
+      tokenId: '1',
+    });
+    assert.equal(at({ chain: 'evm', chainId: 'eip155:8453', address: '0xA', tokenId: '1' }), null);
+    assert.equal(at({ chain: 'bitmark', tokenId: 'b' }), null);
+    assert.equal(itemCoords({ source: 's' }), null);
+  });
 });
 
-describe('lookupPageTokens follows X-Tokens-Pending', () => {
+describe('lookupPagePlaylist follows X-Tokens-Pending', () => {
   /** page builds a /tokens playlist of `count` Tezos tokens with a pending header. */
   function page(count: number, pending?: string, status = 200): Response {
     if (status !== 200) {
@@ -318,13 +324,13 @@ describe('lookupPageTokens follows X-Tokens-Pending', () => {
       () => page(240, '120'),
       () => page(360)
     );
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 360);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 360);
     assert.equal(seen.length, 3);
   });
 
   test('sends one request when nothing is pending', async () => {
     answers(() => page(5));
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 5);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 5);
     assert.equal(seen.length, 1);
   });
 
@@ -334,7 +340,7 @@ describe('lookupPageTokens follows X-Tokens-Pending', () => {
       () => page(120, '40'),
       () => page(999)
     );
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 120);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 120);
     assert.equal(seen.length, 2);
   });
 
@@ -343,7 +349,7 @@ describe('lookupPageTokens follows X-Tokens-Pending', () => {
       () => page(240, '120'),
       () => page(120, '240')
     );
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 240);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 240);
     assert.equal(seen.length, 2);
   });
 
@@ -352,7 +358,7 @@ describe('lookupPageTokens follows X-Tokens-Pending', () => {
       () => page(120, '40'),
       () => page(0, undefined, 429)
     );
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 120);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 120);
     assert.equal(seen.length, 2);
   });
 
@@ -362,13 +368,13 @@ describe('lookupPageTokens follows X-Tokens-Pending', () => {
       n++;
       return page(n * 10, String(1000 - n));
     });
-    assert.equal((await lookupPageTokens(URL_)).coords.length, MAX_PAGE_TOKENS_REQUESTS * 10);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, MAX_PAGE_TOKENS_REQUESTS * 10);
     assert.equal(seen.length, MAX_PAGE_TOKENS_REQUESTS);
   });
 
   test('treats an unreadable header as nothing pending', async () => {
     answers(() => page(7, 'soon'));
-    assert.equal((await lookupPageTokens(URL_)).coords.length, 7);
+    assert.equal((await lookupPagePlaylist(URL_)).items.length, 7);
     assert.equal(seen.length, 1);
   });
 });

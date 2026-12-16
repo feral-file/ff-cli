@@ -23,6 +23,7 @@ import {
   type ResolvedToken,
   type TokenSource,
 } from '../utilities/token-source';
+import { isUsableSourceUrl } from '../utilities/token-item';
 
 // playlist-builder is still CommonJS; require keeps interop simple.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -194,7 +195,7 @@ function exitUnresolved(input: string, parsed: ParsedFindInput): never {
 function describeTarget(target: Exclude<ResolvedTarget, { kind: 'wallet' }>): void {
   if (target.kind === 'series') {
     console.log(chalk.cyan(`${target.artist || 'Unknown artist'} — ${target.title}`));
-  } else if (target.kind === 'token-list') {
+  } else if (target.kind === 'playlist') {
     console.log(chalk.cyan(target.title));
   } else {
     const { chain, contract, tokenId } = target.coords;
@@ -223,14 +224,11 @@ function describeTarget(target: Exclude<ResolvedTarget, { kind: 'wallet' }>): vo
  * @returns The tokens and whether the source continues past them, or null
  */
 async function tokensToBuild(
-  target: Exclude<ResolvedTarget, { kind: 'wallet' }>,
+  target: Exclude<ResolvedTarget, { kind: 'wallet' | 'playlist' }>,
   limit: number
 ): Promise<{ tokens: TokenCoords[]; hasMore: boolean } | null> {
   if (target.kind === 'series') {
     return fetchSeriesTokens(target, limit);
-  }
-  if (target.kind === 'token-list') {
-    return { tokens: target.coords.slice(0, limit), hasMore: target.coords.length > limit };
   }
   return { tokens: [target.coords], hasMore: false };
 }
@@ -248,6 +246,11 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
   // clear note. An explicit `--limit > MAX_PLAYLIST_ITEMS` was already
   // rejected by parseLimitOption.
   const limit = effectiveLimit(userLimit);
+
+  if (target.kind === 'playlist') {
+    await runPlaylistFind(target, limit, userLimit, options);
+    return;
+  }
 
   // Tokens are enumerated first (up to the effective limit) so the prompt
   // can name the real count. `hasMore` means the source continues past it.
@@ -267,13 +270,7 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
   }
 
   if (userLimit === Number.POSITIVE_INFINITY && hasMore) {
-    console.log(
-      chalk.yellow(
-        `Series has more than ${DEFAULT_MAX_ITEMS} tokens. ` +
-          `Building with the first ${DEFAULT_MAX_ITEMS} — pass \`--limit N\` (up to ${MAX_PLAYLIST_ITEMS}) for a different count.`
-      )
-    );
-    console.log();
+    reportDefaultCap('Series', 'tokens');
   }
 
   const shouldBuild =
@@ -308,6 +305,66 @@ async function runResolvedTarget(target: ResolvedTarget, options: FindOptions): 
   await saveFindPlaylist(items, title, options);
 }
 
+/**
+ * runPlaylistFind builds a playlist from the items a page's own DP-1 playlist
+ * lists. The items are used as delivered: no token lookup runs, so a work with
+ * no token behind it stays in (feral-file/ff-source-resolver#30).
+ *
+ * @param target - The page's playlist
+ * @param limit - Effective item cap for the playlist
+ * @param userLimit - The parsed --limit, infinity when absent
+ * @param options - Parsed `find` options
+ */
+async function runPlaylistFind(
+  target: Extract<ResolvedTarget, { kind: 'playlist' }>,
+  limit: number,
+  userLimit: number,
+  options: FindOptions
+): Promise<void> {
+  const items = target.items.slice(0, limit);
+  const hasMore = target.items.length > limit;
+  if (userLimit === Number.POSITIVE_INFINITY && hasMore) {
+    reportDefaultCap('This page', 'works');
+  }
+  reportDoubtfulSources(items);
+  const shouldBuild =
+    !!options.yes || !!options.output || (await confirmMakePlaylist(items.length, hasMore, 'work'));
+  if (!shouldBuild) {
+    console.log(chalk.dim('Cancelled.'));
+    return;
+  }
+  await saveFindPlaylist(items, target.title, options, target.defaults ?? null);
+}
+
+/**
+ * reportDoubtfulSources warns about delivered sources ff-cli would not build
+ * an item from itself (isUsableSourceUrl: a data: URI, or a very long URL).
+ * DP-1 allows both, so the items stay; the FF1 may not load them.
+ *
+ * @param items - The page's items
+ */
+function reportDoubtfulSources(items: Record<string, unknown>[]): void {
+  const count = items.filter((item) => !isUsableSourceUrl(item.source)).length;
+  if (count > 0) {
+    console.log(
+      chalk.yellow(
+        `  Kept ${count} work${count === 1 ? '' : 's'} the FF1 may not load (a data: URI, or a source over 1024 characters).`
+      )
+    );
+  }
+}
+
+/** reportDefaultCap says a build stopped at the default cap and names the way past it. */
+function reportDefaultCap(subject: string, noun: string): void {
+  console.log(
+    chalk.yellow(
+      `${subject} has more than ${DEFAULT_MAX_ITEMS} ${noun}. ` +
+        `Building with the first ${DEFAULT_MAX_ITEMS} — pass \`--limit N\` (up to ${MAX_PLAYLIST_ITEMS}) for a different count.`
+    )
+  );
+  console.log();
+}
+
 /** runWalletFind lists holdings through the configured token source without re-indexing them. */
 async function runWalletFind(address: string, options: FindOptions): Promise<void> {
   const limit = effectiveLimitFromOption(options.limit);
@@ -331,13 +388,18 @@ async function runWalletFind(address: string, options: FindOptions): Promise<voi
   await saveFindPlaylist(items, `Wallet ${address}`, options);
 }
 
-/** saveFindPlaylist writes the DP-1 playlist and runs the requested delivery actions. */
+/**
+ * saveFindPlaylist writes the DP-1 playlist and runs the requested delivery
+ * actions. `defaults` is passed through to buildDP1Playlist: omit it for items
+ * ff-cli built itself.
+ */
 async function saveFindPlaylist(
   items: Record<string, unknown>[],
   title: string,
-  options: FindOptions
+  options: FindOptions,
+  defaults?: Record<string, unknown> | null
 ): Promise<void> {
-  const playlist = await buildDP1Playlist({ items, title });
+  const playlist = await buildDP1Playlist({ items, title, defaults });
 
   const outputPath = options.output ?? `${playlist.slug || 'playlist'}.json`;
   await fs.writeFile(outputPath, JSON.stringify(playlist, null, 2));
@@ -378,14 +440,11 @@ function effectiveLimit(userLimit: number): number {
  * with a fall-through to coords if name is missing.
  */
 function playlistTitleFor(
-  target: Exclude<ResolvedTarget, { kind: 'wallet' }>,
+  target: Exclude<ResolvedTarget, { kind: 'wallet' | 'playlist' }>,
   items: Array<{ title?: string }>
 ): string {
   if (target.kind === 'series') {
     return `${target.artist || 'Unknown artist'} — ${target.title}`;
-  }
-  if (target.kind === 'token-list') {
-    return target.title;
   }
   return items[0]?.title ?? `Token ${target.coords.tokenId}`;
 }
@@ -435,8 +494,12 @@ export function parseLimitOption(limitStr: string | undefined): number {
   return n;
 }
 
-async function confirmMakePlaylist(count: number, hasMore: boolean): Promise<boolean> {
-  const noun = count === 1 ? 'token' : 'tokens';
+async function confirmMakePlaylist(
+  count: number,
+  hasMore: boolean,
+  unit: 'token' | 'work' = 'token'
+): Promise<boolean> {
+  const noun = count === 1 ? unit : `${unit}s`;
   const label = hasMore ? `the first ${count} ${noun}` : `${count} ${noun}`;
   const prompt = createPrompt(FIND_NON_INTERACTIVE_HINT);
   const yes = await promptYesNo(prompt.ask, `Build playlist with ${label}?`, true);
