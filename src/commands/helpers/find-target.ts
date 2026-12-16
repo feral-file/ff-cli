@@ -30,7 +30,8 @@ import chalk from 'chalk';
 import type { ParsedFindInput, TokenCoords } from '@feralfile/source-resolver';
 import { isSourceResolverUnavailable } from '../../utilities/source-resolver-client';
 import {
-  lookupPageTokens,
+  itemCoords,
+  lookupPagePlaylist,
   lookupRasterArtists,
   lookupRasterArtistWorks,
   lookupSeriesPage,
@@ -59,14 +60,21 @@ export type DirectTarget =
       notes: string[];
     }
   | { kind: 'wallet'; address: string }
-  | { kind: 'token-list'; title: string; coords: TokenCoords[] };
+  | {
+      kind: 'playlist';
+      title: string;
+      /** The source playlist's DP-1 `defaults`, kept so inheritance survives. */
+      defaults?: Record<string, unknown>;
+      /** The source playlist's items, as delivered. */
+      items: Record<string, unknown>[];
+    };
 
 /**
  * What resolves out of a `find` input.
  *
  * `series` — a series of distinct works the service can list (`/series`).
  * `single` — one token: its series is unknown, or the service is unavailable.
- * `token-list` — the coordinates the service read off a collection-like page.
+ * `playlist` — the DP-1 items the service lists for a collection-like page.
  * `wallet` — no Raster artist claims the address, or the service is
  *   unavailable; list its holdings.
  */
@@ -109,7 +117,7 @@ export const FIND_NON_INTERACTIVE_HINT =
  *
  * Every link and coordinate goes to `/work` first. A card naming a buildable
  * token or a series is the target; a card without one (a collection, a show,
- * a project page) is asked of `/tokens` for the page's coordinates.
+ * a project page) is asked of `/tokens` for the page's playlist.
  *
  * @param input - The caller's input, as typed
  * @param parsed - parseFindInput's reading of it (never `neort-art`)
@@ -289,37 +297,41 @@ function single(coords: TokenCoords, notes: string[]): DirectTarget {
 }
 
 /**
- * resolvePageTokens asks `/tokens` which tokens a page shows.
+ * resolvePageTokens asks `/tokens` which works a page shows.
  *
- * On a page that names a work through a representative token
- * (REPRESENTATIVE_TOKEN_PAGES), the first token goes back through `/work` as
- * a coordinate, so it builds that token's series the way a pasted token
- * does. Any other page builds exactly the tokens it lists.
+ * The playlist's items are the answer, as delivered. The one exception is a
+ * page that names a work through a representative token
+ * (REPRESENTATIVE_TOKEN_PAGES) and whose items are all tokens `find` can look
+ * up: there the first token goes back through `/work`, so it builds that
+ * token's series the way a pasted token does. Any item without such a token
+ * keeps the page's own list, since a series lookup would leave that work out.
  *
  * @param input - The page URL
  * @param kind - parseFindInput's kind for the page
- * @returns The target, or null when the page holds no buildable token
+ * @returns The target, or null when the page holds no item
  */
 async function resolvePageTokens(
   input: string,
   kind: ParsedFindInput['kind']
 ): Promise<ResolvedTarget | null> {
-  let page: Awaited<ReturnType<typeof lookupPageTokens>>;
+  let page: Awaited<ReturnType<typeof lookupPagePlaylist>>;
   try {
-    page = await lookupPageTokens(input);
+    page = await lookupPagePlaylist(input);
   } catch (error) {
     if (isSourceResolverUnavailable(error)) {
       throw error;
     }
     return null;
   }
-  if (page.coords.length === 0) {
+  const { title, defaults, items } = page;
+  if (items.length === 0) {
     return null;
   }
-  if (REPRESENTATIVE_TOKEN_PAGES.has(kind)) {
-    return lookupWorkOrDegrade(page.coords[0]);
+  const first = itemCoords(items[0]);
+  if (first && REPRESENTATIVE_TOKEN_PAGES.has(kind) && items.every((item) => itemCoords(item))) {
+    return lookupWorkOrDegrade(first);
   }
-  return { kind: 'token-list', title: page.title || 'Resolved source', coords: page.coords };
+  return { kind: 'playlist', title: title || 'Resolved source', defaults, items };
 }
 
 /**

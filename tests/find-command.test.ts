@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer, Server } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -124,7 +124,15 @@ beforeEach(() => {
   refuseOnly = null;
 });
 
+/** SavedPlaylist is the part of a written playlist the tests read. */
+interface SavedPlaylist {
+  items: Array<{ source: string }>;
+  defaults?: unknown;
+}
+
 interface RunResult {
+  /** The `.json` files the run wrote, parsed, by name. */
+  files: Record<string, SavedPlaylist>;
   stdout: string;
   stderr: string;
   /** Process exit code. */
@@ -167,6 +175,10 @@ function runFind(
       }
       settled = true;
       clearTimeout(timer);
+      const files: Record<string, SavedPlaylist> = {};
+      for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.json'))) {
+        files[name] = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+      }
       // On Windows the just-killed child can briefly hold its cwd open
       // (EBUSY); retry, and prefer leaking a temp dir over a flaky test.
       try {
@@ -177,7 +189,7 @@ function runFind(
       if (result instanceof Error) {
         rejectRun(result);
       } else {
-        resolveRun(result);
+        resolveRun({ ...result, files });
       }
     };
 
@@ -200,7 +212,7 @@ function runFind(
       if (timedOut) {
         finish(new Error(`find timed out.\nstdout:\n${stdout}\nstderr:\n${stderr}`));
       } else {
-        finish({ stdout, stderr, code });
+        finish({ stdout, stderr, code, files: {} });
       }
     });
 
@@ -638,7 +650,7 @@ describe('find command — links only the service can read', () => {
     assert.match(result.stderr, /Unauthorized\./);
   });
 
-  test('a collection page builds the tokens /tokens reads off it, capped by --limit', async () => {
+  test('a collection page saves the items /tokens lists, capped by --limit', async () => {
     const link = `https://objkt.com/collections/${VALID_TEZOS_CONTRACT}`;
     handler = (call) => {
       if (call.path === '/work') {
@@ -649,7 +661,11 @@ describe('find command — links only the service can read', () => {
           body: {
             title: 'Mock Objkt Collection',
             items: ['1', '2'].map((tokenId) => ({
-              provenance: { contract: { chain: 'tezos', address: VALID_TEZOS_CONTRACT, tokenId } },
+              source: `https://example.com/${tokenId}.png`,
+              provenance: {
+                type: 'onChain',
+                contract: { chain: 'tezos', address: VALID_TEZOS_CONTRACT, tokenId },
+              },
             })),
           },
         };
@@ -661,15 +677,38 @@ describe('find command — links only the service can read', () => {
     });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /Mock Objkt Collection/);
-    assert.match(result.stdout, /Resolving 1 token via Raster/);
-    assert.deepEqual(paths(), ['/work', '/tokens', '/raster/tokens']);
+    assert.deepEqual(paths(), ['/work', '/tokens']);
     assert.equal(serviceCalls[1].query.get('url'), link);
-    assert.deepEqual(serviceCalls[2].body?.refs, [
-      { chain: 'tezos', contract: VALID_TEZOS_CONTRACT, tokenId: '1' },
-    ]);
+    const saved = result.files['collection.json'];
+    assert.deepEqual(
+      saved.items.map((item) => item.source),
+      ['https://example.com/1.png']
+    );
   });
 
-  test("a Verse series Raster does not index builds every work /tokens lists, not /work's representative", async () => {
+  test('a Feral File page keeps works with no token, and the playlist defaults they inherit', async () => {
+    const link = 'https://feralfile.com/exhibitions/mock-show';
+    const items = [
+      { source: 'https://example.com/offchain.png' },
+      {
+        source: 'https://example.com/bitmark.mp4',
+        title: 'Bitmark work',
+        provenance: { type: 'onChain', contract: { chain: 'bitmark', tokenId: 'b1' } },
+      },
+    ];
+    handler = (call) =>
+      call.path === '/work'
+        ? workCard({ work: { chain: 'other', contract: '', tokenId: '', series: '' } })
+        : { body: { title: 'Mock Show', defaults: { duration: 7 }, items } };
+    const result = await runFind([link, '--output', 'show.json']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(paths(), ['/work', '/tokens']);
+    const saved = result.files['show.json'];
+    assert.deepEqual(saved.items, items);
+    assert.deepEqual(saved.defaults, { duration: 7 });
+  });
+
+  test("a Verse series Raster does not index lists every work /tokens lists, not /work's representative", async () => {
     const link = 'https://verse.works/series/mock-verse-series';
     handler = (call) => {
       if (call.path === '/work') {
@@ -680,7 +719,11 @@ describe('find command — links only the service can read', () => {
         body: {
           title: 'Mock Verse Series',
           items: ['1', '2'].map((tokenId) => ({
-            provenance: { contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId } },
+            source: `https://example.com/${tokenId}.png`,
+            provenance: {
+              type: 'onChain',
+              contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId },
+            },
           })),
         },
       };
@@ -688,11 +731,11 @@ describe('find command — links only the service can read', () => {
     const result = await runFind([link], { stdin: 'n\n' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /Mock Verse Series/);
-    assert.match(result.stdout, /Build playlist with 2 tokens\?/);
+    assert.match(result.stdout, /Build playlist with 2 works\?/);
     assert.deepEqual(paths(), ['/work', '/tokens']);
   });
 
-  test('a Feral File series of editions builds the list /tokens reads off its page', async () => {
+  test('a Feral File series of editions builds the list /tokens gives for its page', async () => {
     // /work names the first edition alone (no whole-series card), so the
     // page's own DP-1 list is what the link means.
     const link = 'https://feralfile.com/series/mock-editions';
@@ -704,14 +747,18 @@ describe('find command — links only the service can read', () => {
         body: {
           title: 'Mock Editions',
           items: ['1', '2', '3'].map((tokenId) => ({
-            provenance: { contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId } },
+            source: `https://example.com/${tokenId}.png`,
+            provenance: {
+              type: 'onChain',
+              contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId },
+            },
           })),
         },
       };
     };
     const result = await runFind([link], { stdin: 'n\n' });
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /Build playlist with 3 tokens\?/);
+    assert.match(result.stdout, /Build playlist with 3 works\?/);
     assert.deepEqual(paths(), ['/work', '/tokens']);
   });
 
@@ -755,7 +802,9 @@ describe('find command — links only the service can read', () => {
           title: 'One-Token Collection',
           items: [
             {
+              source: 'https://example.com/1.png',
               provenance: {
+                type: 'onChain',
                 contract: { chain: 'tezos', address: VALID_TEZOS_CONTRACT, tokenId: '1' },
               },
             },
@@ -766,7 +815,7 @@ describe('find command — links only the service can read', () => {
     const result = await runFind([link], { stdin: 'n\n' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /One-Token Collection/);
-    assert.match(result.stdout, /Build playlist with 1 token\?/);
+    assert.match(result.stdout, /Build playlist with 1 work\?/);
     assert.deepEqual(paths(), ['/work', '/tokens']);
   });
 
@@ -779,7 +828,9 @@ describe('find command — links only the service can read', () => {
             title: 'One',
             items: [
               {
+                source: 'https://example.com/1.png',
                 provenance: {
+                  type: 'onChain',
                   contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId: '1' },
                 },
               },
