@@ -1,5 +1,5 @@
 /**
- * Owner-initiated registration (ffos-user docs/ff1-control-v1.md §5.6), the
+ * Owner-initiated registration (ffos docs/ff1-control-v1.md §5.6), the
  * controller side: the `ff1-ctl:1|…` controller QR ff-cli shows, and the
  * sealed registration result an owner's app sends back over the pairing
  * channel.

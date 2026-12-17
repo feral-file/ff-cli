@@ -40,7 +40,7 @@ export const PING_INTERVAL_MS = 25_000;
  * limits (an older relay). Two, not perSourceMessages: the recipient's shared
  * pendingMessages/pendingBytes window also serves other senders, and two
  * frames already hide one round trip per chunk, which is the whole gain. The
- * FF1 sends its own replies with the same rule (ffos-user ff1-control-v1.md,
+ * FF1 sends its own replies with the same rule (ffos ff1-control-v1.md,
  * "Device sending on v2"; feral-controld sendWindowFrom).
  */
 const MAX_SEND_WINDOW = 2;

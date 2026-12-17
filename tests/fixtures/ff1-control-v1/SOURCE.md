@@ -10,7 +10,7 @@ the fixture format and §5.7 the display-grant vectors (`setup.displayGrants`,
 `keys.controllers.display`). The Go generator is
 `components/feral-controld/control/internal/fixturegen`.
 
-Do not edit these files by hand. To update them, regenerate them in ffos-user
+Do not edit these files by hand. To update them, regenerate them in ffos
 (`go run ./control/cmd/genfixtures` from `components/feral-controld`), copy the
 directory here, and update the commit above. `tests/control-conformance.test.ts`
 runs every vector.

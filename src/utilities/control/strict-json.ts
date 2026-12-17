@@ -1,6 +1,6 @@
 /**
  * Strict JSON and base64url decoding for the FF1 control protocol v1
- * (ffos-user docs/ff1-control-v1.md §1).
+ * (ffos docs/ff1-control-v1.md §1).
  *
  * Why this exists instead of `JSON.parse`: two implementations that disagree
  * about what a byte string means (which of two duplicate `kid` members wins,
