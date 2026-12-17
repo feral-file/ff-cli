@@ -32,7 +32,7 @@ export const FEATURE_PLAYER_STATUS_SUMMARY = 'player_status_summary';
 
 /**
  * MAX_INFLATED_INLINE_BYTES is the inflate cap of firmware that lists
- * `dp1_call_gz` but advertises no `inlineBytes` (§10, ffos-user
+ * `dp1_call_gz` but advertises no `inlineBytes` (§10, ffos
  * `dp1.MaxInflatedInlineBytes` before feral-file#3597 step 3). An advertised
  * `inlineBytes` replaces it, larger or smaller: step 3 raises the device's
  * inflate cap to the player's byte cap (16 MiB) and advertises it there, so

@@ -1,6 +1,6 @@
 /**
  * The relay v2 opener for the owner-initiated pairing channel
- * (ffos-user docs/ff1-control-v1.md §5.6 step 1). It adapts TemporaryChannel
+ * (ffos docs/ff1-control-v1.md §5.6 step 1). It adapts TemporaryChannel
  * (`/v2/channels/{channelId}/connections`) to the PairingChannel interface
  * that `ff-cli device pair` consumes, and is installed at startup by
  * installRelayPairingChannel when a v2 endpoint is configured.

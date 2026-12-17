@@ -1,6 +1,6 @@
 /**
  * Controller pairing for ff-cli: owner-initiated registration
- * (ffos-user docs/ff1-control-v1.md §5.6, §14.8; feral-file#3551).
+ * (ffos docs/ff1-control-v1.md §5.6, §14.8; feral-file#3551).
  *
  * Sequence:
  * 1. chooseControllerKeys: this computer's existing keys for the FF1 when it

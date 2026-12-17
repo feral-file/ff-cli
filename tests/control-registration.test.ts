@@ -1,5 +1,5 @@
 /**
- * Owner-initiated registration conformance (ffos-user docs/ff1-control-v1.md
+ * Owner-initiated registration conformance (ffos docs/ff1-control-v1.md
  * §5.6, §12): every controllerQR and registration vector in
  * tests/fixtures/ff1-control-v1 against src/utilities/control/registration.ts.
  */

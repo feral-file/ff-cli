@@ -1,6 +1,6 @@
 /**
  * The pairing channel of owner-initiated registration
- * (ffos-user docs/ff1-control-v1.md §5.6 step 1): a relay channel named by
+ * (ffos docs/ff1-control-v1.md §5.6 step 1): a relay channel named by
  * the random channelId in the controller QR, on which the owner's app sends
  * the sealed registration result.
  *

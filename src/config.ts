@@ -22,7 +22,7 @@ import { configuredFF1Devices, isMissingConfigValue } from './utilities/config-p
  * dp1-feed-operator-api-prod.autonomy-system.workers.dev, a deleted worker whose zone belongs to
  * an account being retired: a default must never name a host someone else could register.
  * DEFAULT_FF1_RELAYER_URL below is in the same zone but still live; the ff-cli release after
- * the legacy relayer shutdown turns it off (ffos-user docs/ff1-control-v1.md §15.4).
+ * the legacy relayer shutdown turns it off (ffos docs/ff1-control-v1.md §15.4).
  */
 const DEFAULT_FEED_BASE_URL = 'https://feed.feralfile.com/api/v1';
 
@@ -324,7 +324,7 @@ const DEFAULT_FF1_RELAYER_URL = 'https://tv-cast-coordination.autonomy-system.wo
 /**
  * The production relay v2 origin. Relay v2 runs on its own Worker, not on the
  * legacy relayer's origin, and must keep working after the legacy host is
- * retired (ffos-user docs/ff1-control-v1.md §15.3, §15.4).
+ * retired (ffos docs/ff1-control-v1.md §15.3, §15.4).
  */
 const DEFAULT_FF1_RELAY_V2_ENDPOINT = 'wss://relayer.feralfile.io';
 
@@ -557,7 +557,7 @@ function normalizeIpfsGateway(value: string, label: string): string {
 }
 
 /**
- * resolveV2Endpoint picks the relay v2 origin (ffos-user docs/ff1-control-v1.md
+ * resolveV2Endpoint picks the relay v2 origin (ffos docs/ff1-control-v1.md
  * §10). An explicit `ff1Relayer.v2Endpoint` or FF1_RELAY_V2_ENDPOINT wins; an
  * empty string turns v2 off. Otherwise the production legacy relayer maps to
  * the production relay v2 Worker (DEFAULT_FF1_RELAY_V2_ENDPOINT), which lives

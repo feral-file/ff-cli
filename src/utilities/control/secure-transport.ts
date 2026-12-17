@@ -1,5 +1,5 @@
 /**
- * Secure command transport (ffos-user docs/ff1-control-v1.md §10): sends one
+ * Secure command transport (ffos docs/ff1-control-v1.md §10): sends one
  * request as `{"command":"ff1Envelope","request":{"v":1,"jwe":…}}` to the
  * FF1's LAN `POST /api/cast`, and, where today's plaintext path falls back,
  * through the relayer topic cast.

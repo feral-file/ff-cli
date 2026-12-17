@@ -1,5 +1,5 @@
 /**
- * FF1 control protocol v1 conformance (ffos-user docs/ff1-control-v1.md §12):
+ * FF1 control protocol v1 conformance (ffos docs/ff1-control-v1.md §12):
  * every vector in tests/fixtures/ff1-control-v1 (vendored from the Go
  * reference; see SOURCE.md there) against the CLI codec, plus round-trips of
  * the CLI's own requests through an independent node:crypto device opener.

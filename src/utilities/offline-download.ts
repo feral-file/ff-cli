@@ -4,7 +4,7 @@
  * FF OS can keep a playlist's works on the device so they display with no
  * network. The device calls this its offline cache; the Feral File app calls
  * the action "Download", and so does this command. The wire contract is
- * ffos-user docs/controld-inbound-controller-messages.md, "Offline Artwork
+ * ffos docs/controld-inbound-controller-messages.md, "Offline Artwork
  * Caching Inbound Messages". The parts this module depends on:
  *
  * - `downloadPlaylist` with `{ dp1_call: <playlist> }` queues the items and
@@ -687,7 +687,7 @@ function refusal(message: string, followUp?: string): Error {
 /**
  * isDynamicPlaylist reports whether the device would replace the playlist's
  * items by resolving a query: DP-1 `dynamicQuery`, or the legacy
- * `dynamicQueries` array the device still honors (ffos-user dp1/dp1.go,
+ * `dynamicQueries` array the device still honors (ffos dp1/dp1.go,
  * resolveDynamicPlaylist).
  *
  * @param playlist - Parsed playlist
@@ -736,7 +736,7 @@ function itemLabel(item: unknown, index: number): string {
 
 /**
  * isDataUri matches the device's rule for an inline item (isDataURI in
- * ffos-user offlinecache/classify.go): the scheme compares case-insensitively.
+ * ffos offlinecache/classify.go): the scheme compares case-insensitively.
  *
  * @param source - Item source
  * @returns True for a `data:` source in any letter case
@@ -788,7 +788,7 @@ function refuseUnusableSources(file: string, items: unknown[]): void {
 
 /**
  * isWholeSeriesItem reports whether the device would expand an item into the
- * editions of a series. It is the device's own test (ffos-user dp1/series.go,
+ * editions of a series. It is the device's own test (ffos dp1/series.go,
  * isSeriesItem): `seriesRegistry` provenance whose contract has a `seriesId`
  * and no `tokenId`. The same provenance with a `tokenId` names one edition
  * and is downloaded like any other item. Exact member names are enough here
@@ -812,7 +812,7 @@ function isWholeSeriesItem(item: unknown): boolean {
 
 /**
  * The member names the checks in this file read, and the ones the device
- * reads to decide what to queue (ffos-user dp1/dp1.go and dp1/series.go,
+ * reads to decide what to queue (ffos dp1/dp1.go and dp1/series.go,
  * dp1-go playlist/playlist.go): the playlist and item identity a series is
  * resolved by, the dynamic query in both forms, and an item's source and
  * provenance.
@@ -1175,7 +1175,7 @@ function interpretBody(body: Record<string, unknown>, label: string): DeviceAnsw
 /**
  * describeOfflineError maps an offline-cache error onto user-facing copy.
  *
- * The codes are the device's (`offlineCacheErrorResponse` in ffos-user).
+ * The codes are the device's (`offlineCacheErrorResponse` in ffos).
  * `error` is `{ code, message, retryable }` from the offline-cache handlers,
  * or a bare code string from the router's flat plaintext denial; the latter
  * is a control-protocol code and uses the shared table.

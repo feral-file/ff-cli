@@ -395,7 +395,7 @@ interface ParsedPanelAction {
  *
  * There is deliberately no panel mute. FF1 firmware dropped the `mute`
  * action because MCCS VCP 0x8D is a different function on the Toko driver
- * board (ffos-user). Use `--volume 0` to silence the monitor speaker, or
+ * board (ffos). Use `--volume 0` to silence the monitor speaker, or
  * `ff-cli device volume --mute` for the FF1's own system audio.
  */
 export function parsePanelAction(options: PanelOptions): ParsedPanelAction | null {

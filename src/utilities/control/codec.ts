@@ -1,5 +1,5 @@
 /**
- * FF1 control protocol v1 codec (ffos-user docs/ff1-control-v1.md), the
+ * FF1 control protocol v1 codec (ffos docs/ff1-control-v1.md), the
  * controller side: seal requests (§3), open replies (§4) and sealed
  * notifications (§9), and the approval code (§5.4).
  *
@@ -341,7 +341,7 @@ export function buildRequestClaims(input: RequestInput, rk: Uint8Array): Request
  * C0/C1 controls, every Unicode format character (Cf: zero-width spaces and
  * joiners, bidi marks and isolates, the BOM, soft hyphen, …) and the line and
  * paragraph separators. The device rejects the C0/C1 controls and its own
- * invisible/bidi set (ffos-user devicename.HasUnsafeCharacters) with
+ * invisible/bidi set (ffos devicename.HasUnsafeCharacters) with
  * `invalid_request`; this set is a superset of that, so ff-cli never sends a
  * label the device would refuse, and the owner's approval sheet cannot be
  * spoofed with invisible or reordering characters.

@@ -1,6 +1,6 @@
 /**
  * Test-only FF1 device side of the control protocol v1, written from the spec
- * (ffos-user docs/ff1-control-v1.md) with node:crypto only.
+ * (ffos docs/ff1-control-v1.md) with node:crypto only.
  *
  * It deliberately shares NO code with src/utilities/control (which uses jose
  * and its own strict parser), so a request sealed by the CLI and opened here,

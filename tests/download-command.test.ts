@@ -2,7 +2,7 @@
  * `ff-cli download`: asks an FF1 to keep a playlist for display with no
  * network (the device's offline cache), then follows each item until it is
  * held or has failed. The device is a fake that answers the two commands the
- * way FF OS 3.0.1 does (ffos-user docs/controld-inbound-controller-messages.md,
+ * way FF OS 3.0.1 does (ffos docs/controld-inbound-controller-messages.md,
  * "Offline Artwork Caching Inbound Messages").
  */
 
