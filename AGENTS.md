@@ -136,3 +136,12 @@ Always use `./scripts/release/cut-release.sh <patch|minor|major|x.y.z>` from a c
 - Cursor sub-agents: `.cursor/agents/`
 - Shared review prompt: `prompts/code-review.md`. Never edit it by hand; it is generated from Canon's `reference/review-contract.md` local review surface, so update Canon and propagate the generated file instead.
 - OpenCode config: `opencode.json`
+
+## Interfaces with other repositories
+
+Before changing something another repository may use (an HTTP route, a message or event, a schema, a config key, a published package), read this repository's entries in Canon's interface map. Each entry names the other repository and one file on each side. The map is a lead, not the answer: open both files before acting.
+
+```sh
+gh api repos/feral-file/canon/contents/reference/interface-map.json -H 'Accept: application/vnd.github.raw' \
+  | jq -c '.relationships[] | select(.status != "retired") | select(.producer == "feral-file/ff-cli" or .consumer == "feral-file/ff-cli") | {producer, consumer, kind, contract, status, producer_evidence, consumer_evidence}'
+```
