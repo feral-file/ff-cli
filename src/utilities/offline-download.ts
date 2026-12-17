@@ -687,8 +687,9 @@ function refusal(message: string, followUp?: string): Error {
 /**
  * isDynamicPlaylist reports whether the device would replace the playlist's
  * items by resolving a query: DP-1 `dynamicQuery`, or the legacy
- * `dynamicQueries` array the device still honors (ffos dp1/dp1.go,
- * resolveDynamicPlaylist).
+ * `dynamicQueries` array. Firmware through 3.2.5 still resolves the legacy
+ * form; ffos `develop` refuses it (dp1/dp1.go,
+ * ErrLegacyDynamicQueriesUnsupported). Neither can be downloaded here.
  *
  * @param playlist - Parsed playlist
  * @returns True when the playlist carries either form
