@@ -22,6 +22,7 @@ import { createServer, Server } from 'node:http';
 import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { rasterEntry } from './helpers/raster-entry';
 
 const projectRoot = resolve(__dirname, '..');
 // Spawn node directly with tsx's JS entry to avoid Windows .cmd shim
@@ -255,11 +256,14 @@ function seriesPage(tokenIds: string[], next = '', skipped = 0): ServiceAnswer {
     body: {
       title: 'Test Series',
       total: tokenIds.length,
-      outputs: tokenIds.map((tokenId) => ({
-        tokenId,
-        title: `Test Series #${tokenId}`,
-        chain: 'ethereum',
-        contract: VALID_ETH_CONTRACT,
+      items: tokenIds.map((tokenId) => ({
+        item: null,
+        output: {
+          tokenId,
+          title: `Test Series #${tokenId}`,
+          chain: 'ethereum',
+          contract: VALID_ETH_CONTRACT,
+        },
       })),
       next,
       skipped,
@@ -295,10 +299,20 @@ const PLAYABLE_ETH_TOKEN = (tokenId: string, contract = VALID_ETH_CONTRACT) => (
   artists: [],
 });
 
+/** ARTIST_ENTRY is one `/raster/artists` `dp1=true` entry. */
+const ARTIST_ENTRY = {
+  artist: { id: '7', name: 'Test Artist', slug: 'test-artist' },
+  addresses: [VALID_ETH_CONTRACT],
+};
+
 /** rasterTokensFor answers `/raster/tokens` with a playable record per ref. */
 function rasterTokensFor(call: ServiceCall): ServiceAnswer {
   const refs = (call.body?.refs ?? []) as Array<{ contract: string; tokenId: string }>;
-  return { body: { tokens: refs.map((ref) => PLAYABLE_ETH_TOKEN(ref.tokenId, ref.contract)) } };
+  return {
+    body: {
+      items: refs.map((ref) => rasterEntry(PLAYABLE_ETH_TOKEN(ref.tokenId, ref.contract))),
+    },
+  };
 }
 
 /** paths lists the routes the service was asked, in order. */
@@ -340,7 +354,7 @@ describe('find command — wallet addresses', () => {
     handler = (call) =>
       call.path === '/raster/artists'
         ? { body: { artists: [] } }
-        : { body: { tokens: [], next: '', skipped: 0 } };
+        : { body: { items: [], next: '', skipped: 0 } };
     const result = await runFind([VALID_ETH_CONTRACT, '--limit', '1', '--output', 'wallet.json']);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /No playable tokens found in wallet .* via raster/);
@@ -364,11 +378,7 @@ describe('find command — wallet addresses', () => {
       }
       return {
         body: {
-          tokens: ['1', '2'].map((id) => ({
-            quantity: 1,
-            lastAcquiredAt: null,
-            token: PLAYABLE_ETH_TOKEN(id),
-          })),
+          items: ['1', '2'].map((id) => rasterEntry(PLAYABLE_ETH_TOKEN(id))),
           next: 'page-2',
         },
       };
@@ -388,11 +398,7 @@ describe('find command — wallet addresses', () => {
       assert.equal(call.path, '/raster/tokens-owned');
       return {
         body: {
-          tokens: ['1', '2'].map((id) => ({
-            quantity: 1,
-            lastAcquiredAt: null,
-            token: PLAYABLE_ETH_TOKEN(id),
-          })),
+          items: ['1', '2'].map((id) => rasterEntry(PLAYABLE_ETH_TOKEN(id))),
           next: '',
         },
       };
@@ -406,11 +412,14 @@ describe('find command — wallet addresses', () => {
   test("an artist's address builds the picked work's series", async () => {
     handler = (call) => {
       if (call.path === '/raster/artists') {
-        return { body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] } };
+        return { body: { artists: [ARTIST_ENTRY] } };
       }
       if (call.path === '/raster/artist-works') {
         return {
-          body: { works: [{ id: '42', slug: 'test-series', title: 'Test Series' }], next: '' },
+          body: {
+            items: [{ artwork: { id: '42', slug: 'test-series', title: 'Test Series' } }],
+            next: '',
+          },
         };
       }
       return seriesPage(['1', '2']);
@@ -441,8 +450,8 @@ describe('find command — wallet addresses', () => {
   test('the service failing the artist catalog after naming the artist lists the wallet', async () => {
     handler = (call) =>
       call.path === '/raster/artists'
-        ? { body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] } }
-        : { body: { tokens: [], next: '', skipped: 0 } };
+        ? { body: { artists: [ARTIST_ENTRY] } }
+        : { body: { items: [], next: '', skipped: 0 } };
     refusal = {
       status: 502,
       body: { kind: 'error', code: 'UPSTREAM_UNAVAILABLE', message: 'api.raster.art 429' },
@@ -517,7 +526,7 @@ describe('find command — series flow', () => {
       if (call.path === '/work') {
         return workCard({ series: true });
       }
-      return call.path === '/series' ? seriesPage(['1', '2']) : { body: { tokens: [null, null] } };
+      return call.path === '/series' ? seriesPage(['1', '2']) : { body: { items: [null, null] } };
     };
     const result = await runFind([TOKEN_INPUT, '--output', 'out.json']);
     assert.doesNotMatch(withoutNodeDeprecations(result.stderr), /deprecated/i);
@@ -537,7 +546,12 @@ describe('find command — series flow', () => {
         body: {
           title: 'Test Series',
           total: 2,
-          outputs: [{ tokenId: '', title: 'Off chain', chain: 'other', contract: '' }],
+          items: [
+            {
+              item: null,
+              output: { tokenId: '', title: 'Off chain', chain: 'other', contract: '' },
+            },
+          ],
           next: '',
           skipped: 1,
         },

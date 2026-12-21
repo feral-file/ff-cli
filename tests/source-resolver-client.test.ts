@@ -24,8 +24,11 @@ import {
   itemCoords,
   lookupPagePlaylist,
   lookupRasterArtistWorks,
+  lookupRasterArtists,
   lookupRasterTokens,
+  lookupRasterTokensOwned,
   lookupSeriesPage,
+  lookupWork,
 } from '../src/utilities/source-resolver-lookups';
 
 type FetchFn = typeof fetch;
@@ -234,7 +237,7 @@ describe('serviceRequest error split', () => {
 
 describe('route wrappers', () => {
   test('lookupRasterTokens refuses more than 40 refs and sends nothing for none', async () => {
-    respondWith(() => json({ tokens: [] }));
+    respondWith(() => json({ items: [] }));
     const ref = { chain: 'ethereum' as const, contract: '0x1', tokenId: '1' };
     await assert.rejects(() => lookupRasterTokens(Array(41).fill(ref)), /at most 40 refs/);
     assert.deepEqual(await lookupRasterTokens([]), []);
@@ -242,18 +245,18 @@ describe('route wrappers', () => {
   });
 
   test('lookupRasterTokens posts the refs and aligns answers, null for a miss', async () => {
-    respondWith(() => json({ tokens: [null] }));
+    respondWith(() => json({ items: [null] }));
     const ref = { chain: 'tezos' as const, contract: 'KT1', tokenId: '7' };
     assert.deepEqual(await lookupRasterTokens([ref, ref]), [null, null]);
     assert.equal(seen[0].url.pathname, '/raster/tokens');
     assert.equal(seen[0].init?.method, 'POST');
-    assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { refs: [ref, ref] });
+    assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { refs: [ref, ref], dp1: true });
   });
 
   test('lookupRasterArtistWorks walks every page of an artist catalog', async () => {
     const pages: Record<string, unknown> = {
-      '': { works: [{ id: '1', slug: 'a', title: 'A' }], next: 'c1' },
-      c1: { works: [{ id: '2', slug: 'b', title: 'B' }], next: '' },
+      '': { items: [{ item: null, token: null, artwork: { slug: 'a', title: 'A' } }], next: 'c1' },
+      c1: { items: [{ item: null, token: null, artwork: { slug: 'b', title: 'B' } }], next: '' },
     };
     respondWith((url) => json(pages[url.searchParams.get('after') ?? '']));
     const works = await lookupRasterArtistWorks('7');
@@ -263,6 +266,86 @@ describe('route wrappers', () => {
     );
     assert.equal(seen[0].url.searchParams.get('first'), '40');
     assert.equal(seen[1].url.searchParams.get('after'), 'c1');
+    assert.equal(seen[1].url.searchParams.get('dp1'), 'true');
+  });
+
+  test('every lookup route asks for dp1 and reads the records beside the items', async () => {
+    const output = { tokenId: '1', title: 'T #1', chain: 'ethereum', contract: '0xA' };
+    const token = { chainId: 'eip155:1', contractAddress: '0xA', tokenId: '1' };
+    const artwork = { id: 'w', title: 'T', platform: null, description: null };
+    const bodies: Record<string, unknown> = {
+      '/work': { found: true, work: { title: 'T' }, item: null, diag: [] },
+      '/series': { title: 'T', total: 1, items: [{ item: null, output }], next: '', skipped: 2 },
+      '/raster/artists': {
+        artists: [
+          { artist: { name: 'no id' }, addresses: [] },
+          { artist: { id: '7', name: 'A' }, addresses: ['0xA'] },
+        ],
+      },
+      '/raster/tokens': { items: [{ item: null, token, artwork, owners: [] }] },
+      // The second holding has no token record, so it is counted, not built.
+      '/raster/tokens-owned': {
+        items: [
+          { item: null, token, artwork: null, lastAcquiredAt: null },
+          { item: null, token: null, artwork: null, lastAcquiredAt: null },
+        ],
+        next: '',
+        skipped: 1,
+      },
+    };
+    respondWith((url) => json(bodies[url.pathname]));
+    const record = {
+      ...token,
+      tokenStandard: null,
+      name: null,
+      media: null,
+      artists: [],
+      artworks: [artwork],
+    };
+
+    assert.equal((await lookupWork('x')).work.title, 'T');
+    assert.deepEqual(await lookupSeriesPage('s'), {
+      title: 'T',
+      total: 1,
+      outputs: [output],
+      next: '',
+      skipped: 2,
+    });
+    assert.deepEqual(await lookupRasterArtists('0xA'), [{ id: '7', name: 'A' }]);
+    assert.deepEqual(
+      await lookupRasterTokens([{ chain: 'ethereum', contract: '0xA', tokenId: '1' }]),
+      [record]
+    );
+    assert.deepEqual(await lookupRasterTokensOwned('0xA', { first: 10 }), {
+      tokens: [{ ...record, artworks: [] }],
+      next: '',
+      skipped: 2,
+    });
+    for (const { url, init } of seen) {
+      if (init?.method === 'GET') {
+        assert.equal(url.searchParams.get('dp1'), 'true', url.pathname);
+      }
+    }
+  });
+
+  test('a refusal of an outdated request reaches the caller with the service message', async () => {
+    const message = 'This version of ff-cli is out of date. Update it and try again.';
+    respondWith(() => json({ kind: 'error', code: 'INVALID_INPUT', message }, 400));
+    const ref = { chain: 'ethereum' as const, contract: '0xA', tokenId: '1' };
+    for (const call of [
+      () => lookupWork('x'),
+      () => lookupSeriesPage('s'),
+      () => lookupRasterArtists('0xA'),
+      () => lookupRasterArtistWorks('7'),
+      () => lookupRasterTokens([ref]),
+      () => lookupRasterTokensOwned('0xA', { first: 10 }),
+    ]) {
+      await assert.rejects(
+        call,
+        (error: unknown) =>
+          !isSourceResolverUnavailable(error) && (error as Error).message.endsWith(message)
+      );
+    }
   });
 
   test('lookupPagePlaylist returns every item of a /tokens playlist as delivered', async () => {

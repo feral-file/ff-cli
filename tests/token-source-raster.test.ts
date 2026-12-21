@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rasterEntry } from './helpers/raster-entry';
 import { describe, test } from 'node:test';
 import {
   type RasterToken,
@@ -280,7 +281,7 @@ describe('createRasterTokenSource', () => {
       calls.push(call);
       return call.path === '/raster/chains'
         ? { chainIds: SERVICE_CHAINS }
-        : { tokens: [fidenza(), null] };
+        : { items: [fidenza(), null].map(rasterEntry) };
     });
     const results = await withMockedFetch(mock, () =>
       source.resolveTokens(
@@ -334,7 +335,7 @@ describe('createRasterTokenSource', () => {
     const mock = mockService(
       withChains((call) => {
         calls.push(call);
-        return { tokens: [baseToken(), baseToken('7')] };
+        return { items: [baseToken(), baseToken('7')].map(rasterEntry) };
       })
     );
     const results = await withMockedFetch(mock, () =>
@@ -362,7 +363,7 @@ describe('createRasterTokenSource', () => {
       paths.push(call.path);
       return call.path === '/raster/chains'
         ? { chainIds: SERVICE_CHAINS }
-        : { tokens: (call.body?.refs ?? []).map(() => null) };
+        : { items: (call.body?.refs ?? []).map(() => null) };
     });
     const onBase = { chain: 'base', contractAddress: BASE_CONTRACT, tokenId: '1' };
     const onMainnet = {
@@ -386,7 +387,7 @@ describe('createRasterTokenSource', () => {
   test('an unreadable chain list fails only the coordinates that need it', async () => {
     const source = createRasterTokenSource(gateways);
     const mock = mockService((call) =>
-      call.path === '/raster/chains' ? { nope: true } : { tokens: [fidenza()] }
+      call.path === '/raster/chains' ? { nope: true } : { items: [rasterEntry(fidenza())] }
     );
     const results = await withMockedFetch(mock, () =>
       source.resolveTokens([
@@ -416,7 +417,7 @@ describe('createRasterTokenSource', () => {
     let requests = 0;
     const mock = mockService((call) => {
       requests += 1;
-      return { tokens: (call.body?.refs ?? []).map(() => null) };
+      return { items: (call.body?.refs ?? []).map(() => null) };
     });
     const progress: number[] = [];
     const coords = Array.from({ length: 41 }, (_, i) => ({
@@ -437,7 +438,7 @@ describe('createRasterTokenSource', () => {
     const sent: ServiceCall[] = [];
     const mock = mockService((call) => {
       sent.push(call);
-      return { tokens: [fidenza()] };
+      return { items: [rasterEntry(fidenza())] };
     });
     const results = await withMockedFetch(mock, () =>
       source.resolveTokens([
@@ -504,7 +505,7 @@ describe('createRasterTokenSource', () => {
       const page = pages[calls.length];
       calls.push(call);
       return {
-        tokens: page.tokens.map((token) => ({ quantity: 1, lastAcquiredAt: null, token })),
+        items: page.tokens.map(rasterEntry),
         next: page.next,
         skipped: page.skipped,
       };

@@ -178,7 +178,7 @@ export function rasterTokenName(token: RasterToken): string {
     return name;
   }
   const artwork = token.artworks[0];
-  if (artwork?.platform?.id === 'artblocks' && /^\d+$/.test(token.tokenId)) {
+  if (artwork?.platform?.id === 'artblocks' && artwork.title && /^\d+$/.test(token.tokenId)) {
     return `${artwork.title} #${BigInt(token.tokenId) % 1_000_000n}`;
   }
   return artwork?.title || `Token #${token.tokenId}`;
@@ -261,10 +261,14 @@ export function rasterTokenToStandardToken(
   if (!chain || !rawAddress) {
     return { success: false, error: `Unsupported chain ${token.chainId}` };
   }
+  const tokenId = token.tokenId || String(requested?.tokenId ?? '').trim();
+  if (!tokenId) {
+    return { success: false, error: 'Raster gave this token no id' };
+  }
   const contractAddress = canonicalContract(chain, rawAddress);
   const artwork = token.artworks[0];
   const platformId = artwork?.platform?.id ?? null;
-  const name = rasterTokenName(token);
+  const name = rasterTokenName({ ...token, tokenId });
   const description = (token.description || artwork?.description || '').trim();
   const artistName = (token.artists[0] ?? artwork?.artists?.[0])?.name ?? '';
   const sourceUrl = fixUpMediaUrl(
@@ -278,7 +282,7 @@ export function rasterTokenToStandardToken(
       chain,
       caip2Chain: token.chainId,
       contractAddress,
-      tokenId: token.tokenId,
+      tokenId,
       standard: rasterTokenStandard(
         token.tokenStandard,
         chain,
@@ -528,8 +532,8 @@ async function walkOwnedTokens(
   do {
     const page = await lookupRasterTokensOwned(address, { first: OWNED_PAGE_SIZE, after });
     skippedUnsupported += page.skipped;
-    for (const { token } of page.tokens) {
-      if (!chainOfNetwork(token.chainId) || !token.contractAddress) {
+    for (const token of page.tokens) {
+      if (!chainOfNetwork(token.chainId) || !token.contractAddress || !token.tokenId) {
         skippedUnsupported += 1;
       } else if (limit === 'all' || tokens.length < limit) {
         tokens.push(token);
