@@ -299,6 +299,12 @@ const PLAYABLE_ETH_TOKEN = (tokenId: string, contract = VALID_ETH_CONTRACT) => (
   artists: [],
 });
 
+/** ARTIST_ENTRY is one `/raster/artists` `dp1=true` entry. */
+const ARTIST_ENTRY = {
+  artist: { id: '7', name: 'Test Artist', slug: 'test-artist' },
+  addresses: [VALID_ETH_CONTRACT],
+};
+
 /** rasterTokensFor answers `/raster/tokens` with a playable record per ref. */
 function rasterTokensFor(call: ServiceCall): ServiceAnswer {
   const refs = (call.body?.refs ?? []) as Array<{ contract: string; tokenId: string }>;
@@ -406,7 +412,7 @@ describe('find command — wallet addresses', () => {
   test("an artist's address builds the picked work's series", async () => {
     handler = (call) => {
       if (call.path === '/raster/artists') {
-        return { body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] } };
+        return { body: { artists: [ARTIST_ENTRY] } };
       }
       if (call.path === '/raster/artist-works') {
         return {
@@ -444,7 +450,7 @@ describe('find command — wallet addresses', () => {
   test('the service failing the artist catalog after naming the artist lists the wallet', async () => {
     handler = (call) =>
       call.path === '/raster/artists'
-        ? { body: { artists: [{ id: '7', name: 'Test Artist', slug: 'test-artist' }] } }
+        ? { body: { artists: [ARTIST_ENTRY] } }
         : { body: { items: [], next: '', skipped: 0 } };
     refusal = {
       status: 502,

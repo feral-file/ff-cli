@@ -71,7 +71,7 @@ export interface SeriesPage {
   skipped: number;
 }
 
-/** RasterArtistRecord is the part of a `/raster/artists` Entity ff-cli reads. */
+/** RasterArtistRecord is the part of a `/raster/artists` entry's Entity ff-cli reads. */
 export interface RasterArtistRecord {
   /** Raster's artist id, which `/raster/artist-works` takes. */
   id: string;
@@ -160,12 +160,12 @@ export async function lookupSeriesPage(slug: string, after?: string): Promise<Se
  * @returns The artists that have a Raster id; empty when Raster knows none
  */
 export async function lookupRasterArtists(address: string): Promise<RasterArtistRecord[]> {
-  const body = await serviceRequest<{ artists: { id?: string; name: string }[] }>({
+  const body = await serviceRequest<{ artists: { artist: { id?: string; name: string } }[] }>({
     path: '/raster/artists',
     query: { address: address.trim(), dp1: 'true' },
   });
   // DP-1 Entity.id is optional, and without it no catalog can be asked for.
-  return (body?.artists ?? []).flatMap(({ id, name }) => (id ? [{ id, name }] : []));
+  return (body?.artists ?? []).flatMap(({ artist: { id, name } }) => (id ? [{ id, name }] : []));
 }
 
 /**

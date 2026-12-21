@@ -276,7 +276,12 @@ describe('route wrappers', () => {
     const bodies: Record<string, unknown> = {
       '/work': { found: true, work: { title: 'T' }, item: null, diag: [] },
       '/series': { title: 'T', total: 1, items: [{ item: null, output }], next: '', skipped: 2 },
-      '/raster/artists': { artists: [{ name: 'no id' }, { id: '7', name: 'A' }] },
+      '/raster/artists': {
+        artists: [
+          { artist: { name: 'no id' }, addresses: [] },
+          { artist: { id: '7', name: 'A' }, addresses: ['0xA'] },
+        ],
+      },
       '/raster/tokens': { items: [{ item: null, token, artwork, owners: [] }] },
       // The second holding has no token record, so it is counted, not built.
       '/raster/tokens-owned': {
