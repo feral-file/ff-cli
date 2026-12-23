@@ -362,7 +362,7 @@ function networkOfCoordinate(coord: TokenCoordinate): string | null {
     return null;
   }
   const name = coord.chain.trim().toLowerCase();
-  if (name === 'eth' || name === 'evm') {
+  if (name === 'eth') {
     return ETHEREUM_MAINNET;
   }
   const network = networkOfToken({ caip2Chain: coord.chain, chain: coord.chain });
@@ -395,6 +395,12 @@ const DECIMAL_TOKEN_ID = /^\d+$/;
  *   network (see networksForBatch), or the error reading it
  */
 function rejectionFor(coord: TokenCoordinate, networks: ReadonlySet<string> | Error): string {
+  // `evm` is a DP-1 family, not a network (core §6). Reading it as Ethereum
+  // mainnet would write `eip155:1` as the built item's network, which DP-1
+  // forbids for a token nobody placed on a network.
+  if (coord.chain.trim().toLowerCase() === 'evm' && coord.contractAddress.startsWith('0x')) {
+    return 'Chain "evm" names no network; write ethereum, base, or a CAIP-2 id such as eip155:1';
+  }
   const network = networkOfCoordinate(coord);
   const chain = network === null ? null : chainOfNetwork(network);
   if (network === null || chain === null) {

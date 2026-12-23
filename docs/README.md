@@ -226,7 +226,7 @@ cat params.json | ff-cli build -o playlist.json
 
 `params.json` should include `requirements` and optional `playlistSettings`. See `examples/params-example.json`. Each requirement has a `type`:
 
-- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. `blockchain` is `ethereum`, `tezos`, or another network the source resolver lists (`base`, `arbitrum`, `optimism`, `zora`, `shape`, or a CAIP-2 id such as `eip155:8453`). `tokenIds` is required: Raster cannot list a contract's tokens, so a requirement without them fails with a message saying so.
+- `build_playlist` — `blockchain`, `contractAddress`, `tokenIds`, optional `quantity`. `blockchain` is `ethereum`, `tezos`, or another network the source resolver lists (`base`, `arbitrum`, `optimism`, `zora`, `shape`, or a CAIP-2 id such as `eip155:8453`). `evm` names no network and is refused. `tokenIds` is required: Raster cannot list a contract's tokens, so a requirement without them fails with a message saying so.
 - `feral_file_artwork` — `artworkId` (a Feral File public artwork id or `/exhibitions/artwork/{id}` URL)
 - `query_address` — `ownerAddress`, optional `quantity` (first matches in provider order), optional `includeContracts` (contract address allowlist applied before quantity)
 - `fetch_feed` — `playlistName`, `quantity`

@@ -365,9 +365,16 @@ describe('route wrappers', () => {
 
   test('itemCoords names only Ethereum and Tezos mainnet tokens', () => {
     const at = (contract: object) => itemCoords({ source: 's', provenance: { contract } });
-    assert.deepEqual(at({ chain: 'evm', address: '0xA', tokenId: '1' }), {
+    assert.deepEqual(at({ chain: 'evm', chainId: 'eip155:1', address: '0xA', tokenId: '1' }), {
       chain: 'ethereum',
       contract: '0xA',
+      tokenId: '1',
+    });
+    // `evm` with no chainId names no network (DP-1 §6), so it is not Ethereum.
+    assert.equal(at({ chain: 'evm', address: '0xA', tokenId: '1' }), null);
+    assert.deepEqual(at({ chain: 'tezos', address: 'KT1x', tokenId: '1' }), {
+      chain: 'tezos',
+      contract: 'KT1x',
       tokenId: '1',
     });
     assert.equal(at({ chain: 'evm', chainId: 'eip155:8453', address: '0xA', tokenId: '1' }), null);

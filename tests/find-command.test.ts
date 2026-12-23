@@ -895,7 +895,12 @@ describe('find command — links only the service can read', () => {
                 source: 'https://example.com/1.png',
                 provenance: {
                   type: 'onChain',
-                  contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId: '1' },
+                  contract: {
+                    chain: 'evm',
+                    chainId: 'eip155:1',
+                    address: VALID_ETH_CONTRACT,
+                    tokenId: '1',
+                  },
                 },
               },
             ],
@@ -912,6 +917,37 @@ describe('find command — links only the service can read', () => {
     assert.match(result.stdout, /Build playlist with 2 tokens\?/);
     assert.deepEqual(paths(), ['/work', '/tokens', '/work', '/series']);
     assert.equal(serviceCalls[2].query.get('url'), TOKEN_INPUT);
+  });
+
+  test("a representative token that names no network keeps the page's own list", async () => {
+    const link = 'https://www.fxhash.xyz/generative/mock-project';
+    handler = (call) => {
+      if (call.path === '/tokens') {
+        return {
+          body: {
+            title: 'One',
+            items: [
+              {
+                source: 'https://example.com/1.png',
+                provenance: {
+                  type: 'onChain',
+                  contract: { chain: 'evm', address: VALID_ETH_CONTRACT, tokenId: '1' },
+                },
+              },
+            ],
+          },
+        };
+      }
+      if (call.path === '/work' && call.query.get('url') === link) {
+        return workCard({ work: { chain: 'other', contract: '', tokenId: '', series: '' } });
+      }
+      return call.path === '/work' ? workCard({ series: true }) : seriesPage(['1', '2']);
+    };
+    const result = await runFind([link], { stdin: 'n\n' });
+    assert.equal(result.code, 0, result.stderr);
+    // Looking the token up as Ethereum would save a series on a network the page never named.
+    assert.match(result.stdout, /Build playlist with 1 work\?/);
+    assert.deepEqual(paths(), ['/work', '/tokens']);
   });
 
   test('a page with no token explains and points at display --web', async () => {
