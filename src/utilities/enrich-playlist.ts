@@ -24,6 +24,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { TokenKey } from 'dp1-js';
 
 import * as logger from '../logger';
 import { ETHEREUM_MAINNET, TEZOS_MAINNET } from './chain-id';
@@ -270,7 +271,10 @@ function coordinateKeyOf(
     return null;
   }
   const standard = effectiveStandard(familyOf(chain), address, contract.standard);
-  return `${network}:${standard}:${address.trim().toLowerCase()}:${token}`;
+  // The token's identity is dp1-js's (chainId, address, tokenId); the standard
+  // is added because the token source answers each standard separately.
+  const identity = TokenKey({ chainId: network, address: address.trim(), tokenId: token });
+  return identity ? `${identity}:${standard}` : null;
 }
 
 /**

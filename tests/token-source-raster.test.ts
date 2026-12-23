@@ -329,6 +329,29 @@ describe('createRasterTokenSource', () => {
     ]);
   });
 
+  test('an `evm` coordinate names no network and is never looked up as mainnet', async () => {
+    const source = createRasterTokenSource(gateways);
+    const calls: ServiceCall[] = [];
+    const mock = mockService(
+      withChains((call) => {
+        calls.push(call);
+        return { items: [] };
+      })
+    );
+    const [result] = await withMockedFetch(mock, () =>
+      source.resolveTokens([
+        {
+          chain: 'evm',
+          contractAddress: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
+          tokenId: '78000629',
+        },
+      ])
+    );
+    assert.ok(isFailed(result));
+    assert.match(result.error, /Chain "evm" names no network/);
+    assert.deepEqual(calls, []);
+  });
+
   test('a coordinate on a listed network is sent by chainId and keeps its network', async () => {
     const source = createRasterTokenSource(gateways);
     const calls: ServiceCall[] = [];

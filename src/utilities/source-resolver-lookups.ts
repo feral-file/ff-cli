@@ -435,8 +435,9 @@ interface ItemContract {
  *
  * A declared `chainId` (DP-1 v1.2.0 §6) decides: Ethereum and Tezos mainnet
  * are read, any other network is not, because the lookups that follow can
- * only reach those two. A contract with no chainId is a pre-v1.2.0 answer to a
- * mainnet query, so `evm` there is read as Ethereum: the §6 legacy heuristic.
+ * only reach those two. An `evm` contract with no chainId names no network, so
+ * it yields null: what these lookups find is written into new items with
+ * `eip155:1`, and §6 forbids recording that guess as an item's network.
  *
  * @param item - A DP-1 playlist item
  * @returns The coordinates, or null
@@ -445,6 +446,9 @@ export function itemCoords(item: Record<string, unknown>): TokenRef | null {
   const contract = (item as ItemContract).provenance?.contract;
   const declared = contract?.chainId;
   if (declared && declared !== ETHEREUM_MAINNET && declared !== TEZOS_MAINNET) {
+    return null;
+  }
+  if (contract?.chain === 'evm' && !declared) {
     return null;
   }
   const chain = contract?.chain === 'evm' ? 'ethereum' : contract?.chain;
