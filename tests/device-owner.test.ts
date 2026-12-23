@@ -491,7 +491,25 @@ describe('device gamepad', () => {
     ]);
   });
 
-  test('never reports success on an FF OS release without the setting', async () => {
+  test('names an FF OS update when the FF1 refuses the command', async () => {
+    // What FF OS answers: 3.2.6, then a new controld with an older player.
+    for (const message of [
+      { ok: false, code: 'invalid_params', error: 'unsupported player command "x"' },
+      { ok: false, code: 'unsupported', error: 'This player has no gamepad permission' },
+    ]) {
+      const { deps } = enrolledFF1('owner', () => ({ ok: true, res: { message } }));
+      for (const options of [{}, { enable: true }]) {
+        await assert.rejects(
+          () => runDeviceGamepad('Office', options, deps),
+          (error: CommandFailure) =>
+            error.message === message.error && /update FF OS/.test(error.details ?? '')
+        );
+      }
+      fs.rmSync(store.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('never reports success on a reply that does not confirm the setting', async () => {
     const { deps } = enrolledFF1('owner', () => ({ ok: true, res: {} }));
     for (const options of [{}, { enable: true }, { disable: true }]) {
       await assert.rejects(

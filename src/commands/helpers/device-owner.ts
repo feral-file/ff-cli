@@ -17,7 +17,11 @@ import {
   stagingStore,
 } from '../../utilities/control/controller-store';
 import { RelaySession } from '../../utilities/control/relay-session';
-import { type DeviceCommandDeps, runDeviceCommand } from '../../utilities/device-command';
+import {
+  type DeviceCommandDeps,
+  type DeviceCommandResult,
+  runDeviceCommand,
+} from '../../utilities/device-command';
 import { resolveConfiguredDevice } from '../../utilities/ff1-compatibility';
 import { deleteTopicId, getTopicId } from '../../utilities/topic-store';
 import { CommandFailure } from './device-control';
@@ -859,6 +863,8 @@ interface BooleanFeatureSpec {
   heading: string;
   fieldLabel: string;
   jsonKey: string;
+  /** Next step to show when the FF1 itself refuses the command. */
+  refusalHint?: string;
   /** Reads the state from the reply; null when the FF1 did not report one. */
   readEnabled: (data: Record<string, unknown>) => boolean | null;
 }
@@ -868,6 +874,21 @@ function unsupportedFeature(spec: BooleanFeatureSpec, deviceName: string): Comma
     `Device "${deviceName}" does not support the ${spec.heading.toLowerCase()} setting`,
     'Update FF OS to a release that supports it.'
   );
+}
+
+/**
+ * throwOnFeatureFailure adds the feature's hint to a refusal by the FF1. Such a
+ * refusal is the only failure with neither a code nor details: transport,
+ * pairing and role failures carry their own guidance.
+ */
+function throwOnFeatureFailure(
+  spec: BooleanFeatureSpec,
+  result: DeviceCommandResult
+): asserts result is Extract<DeviceCommandResult, { success: true }> {
+  if (result.success === false && spec.refusalHint && !result.code && !result.details) {
+    throw new CommandFailure(result.error, spec.refusalHint);
+  }
+  throwOnFailure(result);
 }
 
 /**
@@ -897,7 +918,7 @@ async function runBooleanFeatureToggle(
       },
       safeDeps
     );
-    throwOnFailure(status);
+    throwOnFeatureFailure(spec, status);
 
     const enabled = spec.readEnabled(status.data);
     if (enabled === null) {
@@ -943,7 +964,7 @@ async function runBooleanFeatureToggle(
     },
     safeDeps
   );
-  throwOnFailure(result);
+  throwOnFeatureFailure(spec, result);
   if (spec.confirmsWrite && !spec.confirmsWrite(result.data)) {
     throw unsupportedFeature(spec, result.deviceName);
   }
@@ -1025,8 +1046,9 @@ export function runDeviceBeta(
  * (`setArtworkPermissions`) whether web works on an FF1 can read gamepads.
  * Both are owner tier.
  *
- * An FF OS release without these commands may answer them without an error, so
- * a reply counts only when it reports the setting or `ok: true`.
+ * FF OS releases without these commands refuse them in wording that depends on
+ * the release, so every refusal by the FF1 names an FF OS update as a cause. A
+ * reply counts only when it reports the setting or `ok: true`.
  */
 export function runDeviceGamepad(
   name: string | undefined,
@@ -1039,6 +1061,7 @@ export function runDeviceGamepad(
       ownerReadCommand: 'getArtworkPermissions',
       writeRequest: (enabled) => ({ gamepad: enabled }),
       confirmsWrite: (data) => data.ok === true,
+      refusalHint: 'If this FF1 runs an FF OS release without gamepad support, update FF OS.',
       heading: 'Gamepad access',
       fieldLabel: 'Gamepad access:',
       jsonKey: 'gamepadEnabled',
