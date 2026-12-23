@@ -56,6 +56,7 @@ import {
   runDeviceAnalytics,
   runDeviceBeta,
   runDeviceContentPolicy,
+  runDeviceGamepad,
   runDeviceFactoryReset,
   runDeviceSeriesPlayback,
   runDeviceShutdown,
@@ -311,6 +312,17 @@ deviceCommand
   .option('--json', 'Print raw JSON response')
   .action(async (name: string | undefined, options: ToggleFeatureOptions) => {
     await runControlAction('Error:', () => runDeviceBeta(name, options));
+  });
+
+deviceCommand
+  .command('gamepad')
+  .description('Read or set whether web works on an FF1 can read gamepads (owner only)')
+  .argument('[name]', 'Configured device name (uses the default device when omitted)')
+  .option('--enable', 'Let web works read gamepads')
+  .option('--disable', 'Stop web works from reading gamepads')
+  .option('--json', 'Print raw JSON response')
+  .action(async (name: string | undefined, options: ToggleFeatureOptions) => {
+    await runControlAction('Error:', () => runDeviceGamepad(name, options));
   });
 
 deviceCommand

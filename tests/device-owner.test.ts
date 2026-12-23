@@ -21,6 +21,7 @@ import {
   runDeviceAnalytics,
   runDeviceBeta,
   runDeviceContentPolicy,
+  runDeviceGamepad,
   runDeviceFactoryReset,
   runDeviceSeriesPlayback,
   runDeviceShutdown,
@@ -462,5 +463,41 @@ describe('device series-playback, analytics, and beta', () => {
     assert.match(bRead, /Beta features:\s+Disabled/);
     await captureLog(() => runDeviceBeta('Office', { enable: true }, deps));
     assert.deepEqual(commands[3], { cmd: 'betaFeaturesToggle', req: { enabled: true } });
+  });
+});
+
+describe('device gamepad', () => {
+  test('reads and sets the gamepad permission', async () => {
+    const { commands, deps } = enrolledFF1('owner', (claims) =>
+      claims.cmd === 'getArtworkPermissions'
+        ? {
+            ok: true,
+            res: { message: { ok: true, artworkPermissions: { gamepad: false } } },
+          }
+        : { ok: true, res: { message: { ok: true, outcome: 'accepted' } } }
+    );
+
+    const read = await captureLog(() => runDeviceGamepad('Office', {}, deps));
+    assert.match(read, /Gamepad access:\s+Disabled/);
+    await captureLog(() => runDeviceGamepad('Office', { enable: true }, deps));
+    const off = await captureLog(() =>
+      runDeviceGamepad('Office', { disable: true, json: true }, deps)
+    );
+    assert.equal(JSON.parse(off).gamepadEnabled, false);
+    assert.deepEqual(commands, [
+      { cmd: 'getArtworkPermissions', req: {} },
+      { cmd: 'setArtworkPermissions', req: { gamepad: true } },
+      { cmd: 'setArtworkPermissions', req: { gamepad: false } },
+    ]);
+  });
+
+  test('never reports success on an FF OS release without the setting', async () => {
+    const { deps } = enrolledFF1('owner', () => ({ ok: true, res: {} }));
+    for (const options of [{}, { enable: true }, { disable: true }]) {
+      await assert.rejects(
+        () => runDeviceGamepad('Office', options, deps),
+        /does not support the gamepad access setting/
+      );
+    }
   });
 });
