@@ -299,7 +299,7 @@ const PLAYABLE_ETH_TOKEN = (tokenId: string, contract = VALID_ETH_CONTRACT) => (
   artists: [],
 });
 
-/** ARTIST_ENTRY is one `/raster/artists` `dp1=true` entry. */
+/** ARTIST_ENTRY is one `/raster/artists` entry. */
 const ARTIST_ENTRY = {
   artist: { id: '7', name: 'Test Artist', slug: 'test-artist' },
   addresses: [VALID_ETH_CONTRACT],
