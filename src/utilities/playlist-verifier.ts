@@ -7,6 +7,7 @@
 import type { Playlist } from '../types';
 import chalk from 'chalk';
 import { promises as fs } from 'fs';
+import { parseDp1Json } from './playlist-json';
 
 /**
  * Cryptographically verify a playlist via dp1-js (after parsing succeeds).
@@ -268,11 +269,11 @@ export async function verifyPlaylistFile(playlistPath: string): Promise<{
     }
 
     // Read and parse playlist file
-    const playlistContent = await fs.readFile(playlistPath, 'utf-8');
+    const playlistContent = await fs.readFile(playlistPath);
     let playlistData: unknown;
 
     try {
-      playlistData = JSON.parse(playlistContent);
+      playlistData = parseDp1Json(playlistContent);
     } catch (parseError) {
       return {
         valid: false,

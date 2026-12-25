@@ -11,6 +11,7 @@ import {
   type TokenLookup,
 } from '../utilities/enrich-playlist';
 import { validatePlaylist } from '../utilities/playlist-verifier';
+import { parseDp1Json } from '../utilities/playlist-json';
 // Rename semantics, not inode identity. This command writes a temp file and renames it over the
 // destination, and rename() replaces a directory ENTRY: onto a hard link it repoints that one name and
 // leaves the input's own name on the untouched original inode. So a hard-link -o is a genuinely
@@ -434,7 +435,7 @@ export const enrichCommand = new Command('enrich')
       // newer content while enrichment still worked from the older bytes.
       const original = await fs.readFile(file);
       const originalDigest = createHash('sha256').update(original).digest('hex');
-      const playlist = JSON.parse(original.toString('utf-8')) as Dp1Playlist;
+      const playlist = parseDp1Json(original) as Dp1Playlist;
       const total = Array.isArray(playlist.items) ? playlist.items.length : 0;
       if (total === 0) {
         console.error(chalk.red('That playlist has no items.'));
