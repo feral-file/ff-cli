@@ -57,8 +57,8 @@ export type PlaylistUrlLoadErrorKind = 'status' | 'network' | 'read' | 'json' | 
  *   caller can look for the playlist a web page declares (see
  *   loadDeclaredPlaylist) without fetching the page a second time.
  * - `refused`: an OK answer that is JSON, but JSON DP-1 does not accept (a
- *   repeated member name, malformed UTF-8). It is a broken document, never a
- *   page or a media file to send instead.
+ *   repeated member name, malformed UTF-8, a leading byte-order mark). It is
+ *   a broken document, never a page or a media file to send instead.
  */
 export class PlaylistUrlLoadError extends Error {
   readonly kind: PlaylistUrlLoadErrorKind;
@@ -134,7 +134,10 @@ async function loadPlaylistUrl(url: string): Promise<LoadedPlaylist> {
     );
   }
 
-  const playlistText = Buffer.from(playlistBytes).toString('utf-8');
+  // Decoded as `response.text()` decodes: a leading byte-order mark is dropped,
+  // so a document that starts with one still parses below and is then refused
+  // on its bytes, instead of passing for a page that is not JSON at all.
+  const playlistText = new TextDecoder().decode(playlistBytes);
   let playlist: Playlist;
   try {
     playlist = JSON.parse(playlistText) as Playlist;

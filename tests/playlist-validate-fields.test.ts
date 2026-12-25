@@ -138,6 +138,30 @@ describe('JSON that DP-1 refuses before it is parsed', () => {
     });
   });
 
+  // A file read never dropped the mark, so a file with one was always "not JSON". A hosted
+  // document used to have it dropped by `response.text()`, and must not turn into a page instead.
+  test('a hosted playlist that starts with a byte-order mark is refused, not sent as a page', async () => {
+    const marked = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), valid]);
+    await withHosted(marked, async () => {
+      await assert.rejects(() => loadPlaylistSource('https://example.com/feed/playlist'), what);
+      await assert.rejects(
+        () => resolvePlaySource('https://example.com/feed/playlist', 10),
+        /Nothing was sent to the device/
+      );
+    });
+    await withFile(marked, async (file) => {
+      await assert.rejects(() => loadPlaylistSource(file), what);
+    });
+  });
+
+  test('a hosted page that starts with a byte-order mark is still a page', async () => {
+    const page = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<html></html>')]);
+    await withHosted(page, async () => {
+      const loaded = await resolvePlaySource('https://example.com/work', 10);
+      assert.equal(loaded.kind, 'media');
+    });
+  });
+
   for (const [name, bytes] of Object.entries(refused)) {
     test(`a playlist file with ${name} is refused by validate, sign, verify and publish`, async () => {
       await withFile(bytes, async (file) => {
