@@ -185,6 +185,7 @@ Both paths run the same deterministic pipeline: fetch metadata, assemble a DP-1 
 - `device series-playback [name]` – Read or set device-level series playback override (`--set <auto|first|full|random>`, `--json`; writes require owner)
 - `device analytics [name]` – Read or toggle anonymous analytics (`--enable`, `--disable`, `--json`; writes require owner)
 - `device beta [name]` – Read or toggle beta features (`--enable`, `--disable`, `--json`; writes require owner)
+- `device gamepad [name]` – Read or set whether web works can read gamepads, off by default (`--enable`, `--disable`, `--json`; owner only; changing it restarts the work on screen)
 - `device auto-update [name]` – Read or set whether an FF1 installs scheduled software updates automatically (`--on`, `--off`, `--json`; changing requires owner)
 - `device unpair [name]` – Revoke ff-cli's own access on the FF1 (best effort), then delete its controller keys (always asks first; `-y, --yes` skips)
 - `device rename <name> [new-name] [--clear]` – Rename an FF1 on the device and sync local config, or `--clear` to reset to the serial fallback (owner only; host, API key, and default status are untouched)
@@ -598,6 +599,7 @@ ff-cli device content-policy office --mature off --strict-personal on
 ff-cli device series-playback office --set auto
 ff-cli device analytics office --disable
 ff-cli device beta office --enable
+ff-cli device gamepad office --enable
 ff-cli device shutdown office --yes
 ff-cli device wifi-setup office --yes
 ff-cli device factory-reset office --confirm office
