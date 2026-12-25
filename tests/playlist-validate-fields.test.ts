@@ -5,7 +5,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { signPlaylistFile } from '../src/utilities/playlist-signer';
 import { validatePlaylist } from '../src/utilities/playlist-verifier';
 
 const base = {
@@ -46,4 +51,40 @@ describe('validatePlaylist schema selection', () => {
     assert.equal(result.valid, false);
     assert.ok(result.details?.some((detail) => detail.path === '/note'));
   });
+});
+
+// Mutations from the DP-1 spec's `items/rejected` examples that dp1-js 2.9.0 let through.
+describe('item members the DP-1 spec refuses', () => {
+  const artist = (members: object) => ({
+    inlineManifest: {
+      refVersion: '1.5.0',
+      id: 'ref-probe',
+      created: '2026-11-30T00:00:00Z',
+      locale: 'en',
+      metadata: { title: 'Probe', artists: [{ name: 'A', ...members }] },
+    },
+  });
+  const refused: Record<string, object> = {
+    'an empty entity alias': artist({ alias: '' }),
+    'an entity ref without an id': artist({ ref: 'https://example.com/a' }),
+    'an invalid entity slug': artist({ slug: 'Not_A_Slug' }),
+    'a rendition without a uri': { renditions: [{ mediaType: 'video/mp4' }] },
+  };
+
+  for (const [name, members] of Object.entries(refused)) {
+    test(`validate and sign refuse ${name}`, async () => {
+      const playlist = { ...base, dpVersion: '1.2.0', items: [{ ...base.items[0], ...members }] };
+      assert.equal((await validatePlaylist(playlist)).valid, false);
+
+      const dir = mkdtempSync(join(tmpdir(), 'ff-cli-refused-'));
+      const file = join(dir, 'playlist.json');
+      writeFileSync(file, JSON.stringify(playlist));
+      const { privateKey } = generateKeyPairSync('ed25519');
+      const key = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+      const signed = await signPlaylistFile(file, key, undefined, 'curator');
+      rmSync(dir, { recursive: true, force: true });
+      assert.equal(signed.success, false);
+      assert.match(signed.error, /Playlist validation failed/);
+    });
+  }
 });
