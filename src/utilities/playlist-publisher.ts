@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import fs from 'fs';
 import type { Playlist } from '../types';
 import { verifyPlaylist } from './playlist-verifier';
+import { parseDp1Json } from './playlist-json';
 import {
   OWNER_ROLE,
   buildReplaceIntent,
@@ -343,9 +344,14 @@ function readPlaylistFile(filePath: string): { playlist: Playlist } | { failure:
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-  } catch (_parseError) {
-    return { failure: { success: false, error: `Invalid JSON in playlist file: ${filePath}` } };
+    parsed = parseDp1Json(fs.readFileSync(filePath));
+  } catch (parseError) {
+    return {
+      failure: {
+        success: false,
+        error: `Invalid JSON in playlist file: ${filePath} (${(parseError as Error).message})`,
+      },
+    };
   }
 
   // Well-formed JSON is not yet a document. `null`, `[]`, `"text"` and numbers all parse cleanly, and

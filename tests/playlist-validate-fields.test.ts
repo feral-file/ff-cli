@@ -5,13 +5,16 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
+import { publishPlaylist } from '../src/utilities/playlist-publisher';
 import { signPlaylistFile } from '../src/utilities/playlist-signer';
-import { validatePlaylist } from '../src/utilities/playlist-verifier';
+import { loadPlaylistSource, resolvePlaySource } from '../src/utilities/playlist-source';
+import { validatePlaylist, verifyPlaylistFile } from '../src/utilities/playlist-verifier';
 
 const base = {
   dpVersion: '1.1.0',
@@ -85,6 +88,105 @@ describe('item members the DP-1 spec refuses', () => {
       rmSync(dir, { recursive: true, force: true });
       assert.equal(signed.success, false);
       assert.match(signed.error, /Playlist validation failed/);
+    });
+  }
+});
+
+// JSON.parse keeps the last of two members with one name, and decoding replaces malformed UTF-8, so
+// these documents are only refused while their bytes are still in hand: every loader below.
+describe('JSON that DP-1 refuses before it is parsed', () => {
+  const valid = Buffer.from(JSON.stringify(base));
+  const refused: Record<string, Buffer> = {
+    'a repeated member name': Buffer.from(
+      JSON.stringify(base).replace('"title":"Fields"', '"title":"First","title":"Fields"')
+    ),
+    'malformed UTF-8': Buffer.concat([
+      valid.subarray(0, valid.indexOf('Fields')),
+      Buffer.from([0xff]),
+      valid.subarray(valid.indexOf('Fields')),
+    ]),
+  };
+  const what = /duplicate member name|not valid/i;
+
+  const withFile = async (bytes: Buffer, run: (file: string) => Promise<void>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ff-cli-raw-json-'));
+    try {
+      const file = join(dir, 'playlist.json');
+      writeFileSync(file, bytes);
+      await run(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const withHosted = async (bytes: Buffer, run: () => Promise<void>) => {
+    const original = global.fetch;
+    global.fetch = async () => new Response(bytes, { status: 200 });
+    try {
+      await run();
+    } finally {
+      global.fetch = original;
+    }
+  };
+
+  test('the same document without the fault loads', async () => {
+    await withFile(valid, async (file) => {
+      assert.equal((await loadPlaylistSource(file)).playlist.title, 'Fields');
+    });
+    await withHosted(valid, async () => {
+      const loaded = await resolvePlaySource('https://example.com/feed/playlist', 10);
+      assert.equal(loaded.kind, 'playlist');
+    });
+  });
+
+  for (const [name, bytes] of Object.entries(refused)) {
+    test(`a playlist file with ${name} is refused by validate, sign, verify and publish`, async () => {
+      await withFile(bytes, async (file) => {
+        await assert.rejects(() => loadPlaylistSource(file), what);
+
+        const { privateKey } = generateKeyPairSync('ed25519');
+        const key = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+        const signed = await signPlaylistFile(file, key, undefined, 'curator');
+        assert.equal(signed.success, false);
+        assert.match(signed.error, what);
+
+        const verified = await verifyPlaylistFile(file);
+        assert.equal(verified.valid, false);
+        assert.match(verified.error ?? '', what);
+
+        // Port 1 refuses connections: reaching it would mean the document got through.
+        const published = await publishPlaylist(file, 'http://127.0.0.1:1/api/v1');
+        assert.equal(published.success, false);
+        assert.match(String(published.error), what);
+      });
+    });
+
+    test(`enrich refuses a playlist file with ${name} and leaves it as it was`, async () => {
+      await withFile(bytes, async (file) => {
+        const root = resolve(__dirname, '..');
+        const run = spawnSync(
+          process.execPath,
+          [
+            resolve(root, 'node_modules/tsx/dist/cli.mjs'),
+            resolve(root, 'index.ts'),
+            'enrich',
+            file,
+          ],
+          { cwd: join(file, '..'), encoding: 'utf-8' }
+        );
+        assert.notEqual(run.status, 0);
+        assert.match(run.stdout + run.stderr, what);
+        assert.deepEqual(readFileSync(file), bytes);
+      });
+    });
+
+    test(`a hosted playlist with ${name} is refused, not sent as a page`, async () => {
+      await withHosted(bytes, async () => {
+        await assert.rejects(() => loadPlaylistSource('https://example.com/feed/playlist'), what);
+        await assert.rejects(
+          () => resolvePlaySource('https://example.com/feed/playlist', 10),
+          /Nothing was sent to the device/
+        );
+      });
     });
   }
 });

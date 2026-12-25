@@ -1,5 +1,6 @@
 import { fetchWithTimeout } from './http';
 import { findDeclaredPlaylist } from './page-playlist-link';
+import { assertDp1Json, parseDp1Json } from './playlist-json';
 import { promises as fs } from 'fs';
 import type { Playlist } from '../types';
 
@@ -37,7 +38,7 @@ export function isPlaylistSourceUrl(source: string): boolean {
 }
 
 /** How loading a URL as a playlist failed; see PlaylistUrlLoadError. */
-export type PlaylistUrlLoadErrorKind = 'status' | 'network' | 'read' | 'json';
+export type PlaylistUrlLoadErrorKind = 'status' | 'network' | 'read' | 'json' | 'refused';
 
 /**
  * PlaylistUrlLoadError is a failure to load an http(s) URL as a playlist,
@@ -55,6 +56,9 @@ export type PlaylistUrlLoadErrorKind = 'status' | 'network' | 'read' | 'json';
  *   read and `finalUrl` the URL it was served from after redirects, so a
  *   caller can look for the playlist a web page declares (see
  *   loadDeclaredPlaylist) without fetching the page a second time.
+ * - `refused`: an OK answer that is JSON, but JSON DP-1 does not accept (a
+ *   repeated member name, malformed UTF-8). It is a broken document, never a
+ *   page or a media file to send instead.
  */
 export class PlaylistUrlLoadError extends Error {
   readonly kind: PlaylistUrlLoadErrorKind;
@@ -120,9 +124,9 @@ async function loadPlaylistUrl(url: string): Promise<LoadedPlaylist> {
     );
   }
 
-  let playlistText: string;
+  let playlistBytes: Uint8Array;
   try {
-    playlistText = await response.text();
+    playlistBytes = new Uint8Array(await response.arrayBuffer());
   } catch (error) {
     throw new PlaylistUrlLoadError(
       `Failed to read playlist response from ${url}: ${(error as Error).message}`,
@@ -130,8 +134,10 @@ async function loadPlaylistUrl(url: string): Promise<LoadedPlaylist> {
     );
   }
 
+  const playlistText = Buffer.from(playlistBytes).toString('utf-8');
+  let playlist: Playlist;
   try {
-    return { playlist: JSON.parse(playlistText) as Playlist, source: url, sourceType: 'url' };
+    playlist = JSON.parse(playlistText) as Playlist;
   } catch (error) {
     throw new PlaylistUrlLoadError(
       `Invalid JSON from playlist URL ${url}: ${(error as Error).message}`,
@@ -140,6 +146,19 @@ async function loadPlaylistUrl(url: string): Promise<LoadedPlaylist> {
       { kind: 'json', body: playlistText, finalUrl: response.url || url }
     );
   }
+  // Only after the body parsed: a page or a media file is not JSON at all and
+  // stays `json` above, so this refuses documents and nothing else.
+  try {
+    assertDp1Json(playlistBytes);
+  } catch (error) {
+    throw new PlaylistUrlLoadError(
+      `Invalid JSON from playlist URL ${url}: ${(error as Error).message}`,
+      {
+        kind: 'refused',
+      }
+    );
+  }
+  return { playlist, source: url, sourceType: 'url' };
 }
 
 /**
@@ -160,16 +179,16 @@ export async function loadPlaylistSource(source: string): Promise<LoadedPlaylist
     return loadPlaylistUrl(trimmedSource);
   }
 
-  let fileText: string;
+  let fileBytes: Buffer;
   try {
-    fileText = await fs.readFile(trimmedSource, 'utf-8');
+    fileBytes = await fs.readFile(trimmedSource);
   } catch (_error) {
     throw new Error(`Playlist file not found at ${trimmedSource}`);
   }
 
   try {
     return {
-      playlist: JSON.parse(fileText) as Playlist,
+      playlist: parseDp1Json(fileBytes) as Playlist,
       source: trimmedSource,
       sourceType: 'file',
     };
@@ -262,6 +281,7 @@ function looksLikePlaylistUrl(url: string): boolean {
  * - DNS failure (ENOTFOUND): the host does not exist. A temporary resolver
  *   failure (EAI_AGAIN) is not refused.
  * - A `.json` URL that cannot be loaded or parsed: a broken playlist link.
+ * - JSON that DP-1 does not accept (`refused`): a broken document.
  * Real marketplace pages answer 200 to a command-line client (checked against
  * OpenSea, Art Blocks, objkt, SuperRare, Feral File, Neort, Verse), so this
  * rule is safe on discovery hosts too.
@@ -279,6 +299,9 @@ export function refusalForLoadFailure(url: string, failure: unknown): Error | nu
   }
   if (loadFailure?.code === 'ENOTFOUND') {
     return new Error(`No such host for ${url}. Check the URL; nothing was sent to the device.`);
+  }
+  if (loadFailure?.kind === 'refused') {
+    return new Error(`${(failure as Error).message}. Nothing was sent to the device.`);
   }
   if (looksLikePlaylistUrl(url)) {
     return new Error(
