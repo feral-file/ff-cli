@@ -665,6 +665,5 @@ Setup preserves existing devices when adding new ones. See selection rules and e
 
 ## Links
 
-- Examples: `./EXAMPLES.md`
 - Releasing: `./RELEASING.md`
 - DP1 spec: `https://github.com/display-protocol/dp1`
