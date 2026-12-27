@@ -29,11 +29,10 @@ Use `npm run lint:fix` optionally, then re-run `npm run verify`. Use Conventiona
 
 Always use `./scripts/release/cut-release.sh <patch|minor|major|x.y.z>` from a clean `main` checked out at `origin/main`. The script bumps `package.json` + `package-lock.json`, commits, tags, pushes, and creates the GitHub Release atomically. The GitHub Release event triggers `release.yml` and the npm publish — pushing a tag alone silently skips publish.
 
-## Completion review and tool assets
+## Completion review
 
-- For non-trivial changes, run one fresh-context review using `prompts/code-review.md` (generated from Canon's `reference/review-contract.md`; never edit it by hand).
+- For non-trivial changes, run one fresh-context review using Canon's `reference/review-contract.md`.
 - Findings and verdicts are observability for the named human change owner, never a prerequisite for commit, push, PR creation, merge, or release. This supersedes tool-specific rules that treat a local review verdict as a gate.
-- Tool adapter: `opencode.json`.
 
 ## Interfaces with other repositories
 
