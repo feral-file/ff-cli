@@ -101,7 +101,7 @@ Commands that contact an FF1 (`display`, `download`, `ssh`, `report`, and `devic
 
 - Below `required_version`, the command prints `ff-cli <installed> is no longer supported. Update: npm i -g @feralfile/cli` to stderr and exits `1` (including on the FF1's LAN).
 - Checked at most once per day (2 s timeout) and cached in `required-version.json` beside user config (`$XDG_CONFIG_HOME/ff-cli/` or `~/.config/ff-cli/`).
-- Successful reads overwrite the cache; missing or non-`major.minor.patch` values clear the requirement. Fails open when unread/unreachable or when the installed version is a pre-release/beta.
+- Successful reads overwrite the cache; missing or non-`major.minor.patch` values clear the requirement. Failed remote-config reads retain and enforce an existing cached required-version floor (including on the LAN); unreachable config fails open only when no applicable cached floor exists (or when the cache file is unreadable, or the installed version is not a plain `major.minor.patch`, such as a pre-release/beta).
 - Compatibility check only, not a security control.
 
 ## ff1Devices

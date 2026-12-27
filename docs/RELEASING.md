@@ -4,11 +4,13 @@ How releases happen, how to cut one, and what to do when things go sideways.
 
 ## Cut a release
 
-Always use `./scripts/release/cut-release.sh` from a clean `main` checked out at `origin/main`:
+For **stable releases** (plain `x.y.z`), use `./scripts/release/cut-release.sh` from a clean `main` checked out at `origin/main`:
 
 ```bash
 ./scripts/release/cut-release.sh <patch|minor|major|x.y.z>
 ```
+
+Do **not** use `cut-release.sh` for beta pre-releases: it immediately publishes a non-prerelease GitHub Release (`gh release create` without `--prerelease`), which routes `release.yml` to plain `npm publish` without `--tag beta` (rejected by npm 11 for pre-release versions). Use the [Beta releases](#beta-releases) procedure instead.
 
 The script atomically:
 
@@ -21,10 +23,13 @@ The script atomically:
 
 ### Beta releases
 
-For pre-release versions (e.g. `1.2.0-beta.0`):
+For pre-release versions containing `beta` (e.g. `1.2.0-beta.0`), start from a clean `main` checked out at `origin/main`:
 
-- Mark the GitHub Release as a **pre-release** with `beta` in `package.json`'s version (publishes to the `beta` dist-tag).
-- Or run **workflow dispatch** (Actions → Release → Run workflow) from `main` with a `version` input containing `beta` that matches `package.json`.
+1. Run `npm run verify`.
+2. Bump and commit the version (`npm version 1.2.0-beta.0 -m "chore(release): %s"`), then push `main` and the unprefixed tag (`git push origin main && git push origin 1.2.0-beta.0`).
+3. Publish through one of the two beta paths in `release.yml` (both run `npm publish --tag beta --access public --provenance`):
+   - **Pre-release GitHub Release (must set prerelease before publication):** create the release with `--prerelease` (`gh release create 1.2.0-beta.0 --prerelease --title 1.2.0-beta.0 --generate-notes`, or check **Set as a pre-release** in the GitHub UI before publishing). Marking a release as pre-release afterward does not alter the original `published` event.
+   - **Manual workflow dispatch:** run **Actions → Release → Run workflow** from `main` with the `version` input set to the exact `beta` version in `package.json`.
 
 ## How publishing works
 
