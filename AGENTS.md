@@ -11,7 +11,7 @@ Follow [Canon's engineering principles](https://github.com/feral-file/canon/blob
 - Domain terms: `FF1`, `DP-1 envelope`, `DP-1 conformance`, `computational art playlist`, `channel endorsement`, `FF1 device`.
 - Prefer deleting or replacing flawed code paths over layering compatibility shims.
 - Use TypeScript for new or updated source when practical; keep functions small, single-purpose, and testable.
-- Keep user documentation in `docs/README.md`, `docs/EXAMPLES.md`, `docs/CONFIGURATION.md`, and `docs/RELEASING.md`; update docs when user-facing behavior or CLI output changes.
+- Keep user documentation in `docs/README.md`, `docs/CONFIGURATION.md`, and `docs/RELEASING.md`; update docs when user-facing behavior or CLI output changes.
 - Config priority: `config.json` > `.env` > defaults; validate config before use.
 - Never commit secrets, `config.json`, `.env`, or `node_modules`. Clean up temporary scripts in `/.tmp`.
 
@@ -33,7 +33,7 @@ Always use `./scripts/release/cut-release.sh <patch|minor|major|x.y.z>` from a c
 
 - For non-trivial changes, run one fresh-context review using `prompts/code-review.md` (generated from Canon's `reference/review-contract.md`; never edit it by hand).
 - Findings and verdicts are observability for the named human change owner, never a prerequisite for commit, push, PR creation, merge, or release. This supersedes tool-specific rules that treat a local review verdict as a gate.
-- Tool adapters: `.cursor/rules/`, `.cursor/agents/`, `opencode.json`.
+- Tool adapter: `opencode.json`.
 
 ## Interfaces with other repositories
 

@@ -122,7 +122,6 @@ npm run dev -- display "https://example.com/video.mp4"
 
 - Getting started and usage: `./docs/README.md`
 - Configuration: `./docs/CONFIGURATION.md`
-- Examples: `./docs/EXAMPLES.md`
 - SSH access: `ff-cli ssh enable|disable` in `./docs/README.md`
 - Problem reports to Feral File support: `ff-cli report` in `./docs/README.md`
 
