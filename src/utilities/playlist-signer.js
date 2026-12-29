@@ -6,6 +6,7 @@
 const { getPlaylistConfig } = require('../config');
 const { isDp1PlaylistSigningRole } = require('./playlist-signing-role');
 const { parsePlaylistPrivateKeyToKeyObject } = require('./ed25519-key-derive');
+const { parseDp1Json } = require('./playlist-json');
 
 /**
  * Normalize any supported signing-key encoding to base64 PKCS#8 DER, the form
@@ -153,8 +154,9 @@ async function signPlaylistFile(playlistPath, privateKeyBase64, outputPath, role
   try {
     const sourceBytes = readAllFrom(fs, sourceFd);
     const sourceDigest = digestOf(sourceBytes);
-    const playlistContent = sourceBytes.toString('utf-8');
-    const playlist = JSON.parse(playlistContent);
+    // From the bytes, not from a decoded string: a repeated member name or malformed UTF-8 is gone
+    // once the text is parsed, and the signature would then cover a document nobody wrote.
+    const playlist = parseDp1Json(sourceBytes);
     const config = getPlaylistConfig();
     // Presence, not truthiness. `--key ""` is what an unset shell variable expands to; treating it as
     // absent signs with the configured key while the user believes they supplied another one. The same

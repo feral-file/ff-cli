@@ -250,7 +250,7 @@ describe('route wrappers', () => {
     assert.deepEqual(await lookupRasterTokens([ref, ref]), [null, null]);
     assert.equal(seen[0].url.pathname, '/raster/tokens');
     assert.equal(seen[0].init?.method, 'POST');
-    assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { refs: [ref, ref], dp1: true });
+    assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { refs: [ref, ref] });
   });
 
   test('lookupRasterArtistWorks walks every page of an artist catalog', async () => {
@@ -266,10 +266,9 @@ describe('route wrappers', () => {
     );
     assert.equal(seen[0].url.searchParams.get('first'), '40');
     assert.equal(seen[1].url.searchParams.get('after'), 'c1');
-    assert.equal(seen[1].url.searchParams.get('dp1'), 'true');
   });
 
-  test('every lookup route asks for dp1 and reads the records beside the items', async () => {
+  test('every lookup route reads the records beside the items', async () => {
     const output = { tokenId: '1', title: 'T #1', chain: 'ethereum', contract: '0xA' };
     const token = { chainId: 'eip155:1', contractAddress: '0xA', tokenId: '1' };
     const artwork = { id: 'w', title: 'T', platform: null, description: null };
@@ -321,31 +320,6 @@ describe('route wrappers', () => {
       next: '',
       skipped: 2,
     });
-    for (const { url, init } of seen) {
-      if (init?.method === 'GET') {
-        assert.equal(url.searchParams.get('dp1'), 'true', url.pathname);
-      }
-    }
-  });
-
-  test('a refusal of an outdated request reaches the caller with the service message', async () => {
-    const message = 'This version of ff-cli is out of date. Update it and try again.';
-    respondWith(() => json({ kind: 'error', code: 'INVALID_INPUT', message }, 400));
-    const ref = { chain: 'ethereum' as const, contract: '0xA', tokenId: '1' };
-    for (const call of [
-      () => lookupWork('x'),
-      () => lookupSeriesPage('s'),
-      () => lookupRasterArtists('0xA'),
-      () => lookupRasterArtistWorks('7'),
-      () => lookupRasterTokens([ref]),
-      () => lookupRasterTokensOwned('0xA', { first: 10 }),
-    ]) {
-      await assert.rejects(
-        call,
-        (error: unknown) =>
-          !isSourceResolverUnavailable(error) && (error as Error).message.endsWith(message)
-      );
-    }
   });
 
   test('lookupPagePlaylist returns every item of a /tokens playlist as delivered', async () => {

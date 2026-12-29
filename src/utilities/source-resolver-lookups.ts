@@ -2,12 +2,11 @@
  * The ff-source-resolver-service routes ff-cli reads, typed as the service
  * answers them (openapi.yaml in feral-file/ff-source-resolver-service).
  *
- * Every lookup route that has a DP-1 answer is asked for it (`dp1=true`); the
- * service is dropping the other shape. ff-cli reads the source's own records
- * that answer carries beside each DP-1 `item` (`work`, `output`, `token`,
- * `artwork`) and not the item: items are built here, by token-item.ts, so ids,
- * timing and the deliberately empty Raster thumbnail stay as they were, where
- * the service's item would put a still ff-cli refuses into a signed playlist.
+ * ff-cli reads the source's own records that an answer carries beside each
+ * DP-1 `item` (`work`, `output`, `token`, `artwork`) and not the item: items
+ * are built here, by token-item.ts, so ids, timing and the deliberately empty
+ * Raster thumbnail stay as they were, where the service's item would put a
+ * still ff-cli refuses into a signed playlist.
  *
  * This module is data only: it builds nothing. `find` turns these answers into
  * targets (commands/helpers/find-target.ts), and the Raster token source maps
@@ -132,7 +131,7 @@ const RASTER_ARTIST_WORKS_PAGE = 40;
  * @returns The work card and the service's notes
  */
 export async function lookupWork(input: string): Promise<WorkResult> {
-  return serviceRequest<WorkResult>({ path: '/work', query: { url: input, dp1: 'true' } });
+  return serviceRequest<WorkResult>({ path: '/work', query: { url: input } });
 }
 
 /**
@@ -145,7 +144,7 @@ export async function lookupWork(input: string): Promise<WorkResult> {
 export async function lookupSeriesPage(slug: string, after?: string): Promise<SeriesPage | null> {
   const body = await serviceRequest<
     Omit<SeriesPage, 'outputs'> & { items: { output: SeriesOutput }[] }
-  >({ path: '/series', query: { slug, after, dp1: 'true' } }, { notFoundAsNull: true });
+  >({ path: '/series', query: { slug, after } }, { notFoundAsNull: true });
   if (!body) {
     return null;
   }
@@ -162,7 +161,7 @@ export async function lookupSeriesPage(slug: string, after?: string): Promise<Se
 export async function lookupRasterArtists(address: string): Promise<RasterArtistRecord[]> {
   const body = await serviceRequest<{ artists: { artist: { id?: string; name: string } }[] }>({
     path: '/raster/artists',
-    query: { address: address.trim(), dp1: 'true' },
+    query: { address: address.trim() },
   });
   // DP-1 Entity.id is optional, and without it no catalog can be asked for.
   return (body?.artists ?? []).flatMap(({ artist: { id, name } }) => (id ? [{ id, name }] : []));
@@ -181,7 +180,7 @@ export async function lookupRasterArtistWorks(artistId: string): Promise<RasterA
   do {
     const page = await serviceRequest<{ items: RasterEntry[]; next: string }>({
       path: '/raster/artist-works',
-      query: { id: artistId, after, first: RASTER_ARTIST_WORKS_PAGE, dp1: 'true' },
+      query: { id: artistId, after, first: RASTER_ARTIST_WORKS_PAGE },
     });
     for (const { artwork } of page?.items ?? []) {
       if (artwork) {
@@ -211,7 +210,7 @@ export async function lookupRasterTokens(refs: RasterTokenRef[]): Promise<(Raste
   }
   const body = await serviceRequest<{ items: (RasterEntry | null)[] }>({
     path: '/raster/tokens',
-    body: { refs, dp1: true },
+    body: { refs },
   });
   return refs.map((_, i) => rasterTokenOf(body?.items?.[i]));
 }
@@ -295,7 +294,6 @@ export async function lookupRasterTokensOwned(
       first: options.first,
       after: options.after,
       chains: 'allowed',
-      dp1: 'true',
     },
   });
   const entries = body?.items ?? [];

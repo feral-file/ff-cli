@@ -2,126 +2,94 @@
 
 How releases happen, how to cut one, and what to do when things go sideways.
 
-## Cut a release (day-to-day)
+## Cut a release
 
-1. **Bump `package.json` version** on `main` (or via a `chore: bump version to X.Y.Z` PR — the project has used both patterns).
-2. **Push to `main`** so the tag created in step 3 points at the bump commit.
-3. **Create a GitHub Release** with the tag equal to the version (e.g. tag `1.2.0` → `"version": "1.2.0"`). Use `gh release create 1.2.0 --title "v1.2.0" --notes "..."` or the web UI.
-4. **The `release.yml` workflow fires automatically**, verifies tag == `package.json` version, runs CI, publishes to npm via OIDC, and verifies the package landed on npm.
+For **stable releases** (plain `x.y.z`), use `./scripts/release/cut-release.sh` from a clean `main` checked out at `origin/main`:
 
-That's it. No tokens, no manual `npm publish`. The whole thing takes ~4 minutes end-to-end.
+```bash
+./scripts/release/cut-release.sh <patch|minor|major|x.y.z>
+```
+
+Do **not** use `cut-release.sh` for beta pre-releases: it immediately publishes a non-prerelease GitHub Release (`gh release create` without `--prerelease`), which routes `release.yml` to plain `npm publish` without `--tag beta` (rejected by npm 11 for pre-release versions). Use the [Beta releases](#beta-releases) procedure instead.
+
+The script atomically:
+
+1. Verifies you are on a clean `main` matching `origin/main` and runs `npm run verify`.
+2. Runs `npm version <bump>` (`.npmrc` pins `tag-version-prefix=` so tags are unprefixed, e.g. `1.2.0`), updating `package.json` and `package-lock.json`, committing, and tagging.
+3. Pushes `main` and the tag.
+4. Creates the GitHub Release, which triggers `release.yml` (verifies tag == `package.json` version, runs CI, publishes to npm via OIDC with provenance, and confirms the package is live).
+
+**Never push a version tag without creating the GitHub Release:** `release.yml` triggers on the GitHub Release event, so pushing a tag alone silently skips npm publish.
 
 ### Beta releases
 
-For pre-release versions (e.g. `1.2.0-beta.0`):
+For pre-release versions containing `beta` (e.g. `1.2.0-beta.0`), start from a clean `main` checked out at `origin/main`:
 
-- Mark the GitHub Release as a **pre-release**, and the version string in `package.json` must contain `beta`. Publishes go to the `beta` dist-tag.
-- Or use **workflow dispatch** (Actions → Release → Run workflow) from `main` with a `version` input that contains `beta` and matches `package.json`.
+1. Run `npm run verify`.
+2. Bump and commit the version (`npm version 1.2.0-beta.0 -m "chore(release): %s"`), then push `main` and the unprefixed tag (`git push origin main && git push origin 1.2.0-beta.0`).
+3. Publish through one of the two beta paths in `release.yml` (both run `npm publish --tag beta --access public --provenance`):
+   - **Pre-release GitHub Release (must set prerelease before publication):** create the release with `--prerelease` (`gh release create 1.2.0-beta.0 --prerelease --title 1.2.0-beta.0 --generate-notes`, or check **Set as a pre-release** in the GitHub UI before publishing). Marking a release as pre-release afterward does not alter the original `published` event.
+   - **Manual workflow dispatch:** run **Actions → Release → Run workflow** from `main` with the `version` input set to the exact `beta` version in `package.json`.
 
-## How publishing actually works
+## How publishing works
 
-The `publish-npm` job in `release.yml` authenticates to npm via **GitHub Actions OIDC** (npm Trusted Publishing). Key pieces:
+The `publish-npm` job in `release.yml` authenticates to npm via **GitHub Actions OIDC** (npm Trusted Publishing):
 
 | Piece | Why |
 |---|---|
 | `permissions: id-token: write` on the job | Lets GitHub Actions mint an OIDC token at runtime. |
-| `node-version: '24'` (only this job) | Node 22's bundled npm 10.x doesn't support OIDC publishing. Node 24 ships with npm 11.x. The package's `engines: node >=22` floor for consumers is unrelated. |
-| `npm publish --provenance` | Generates a SLSA provenance attestation signed via sigstore, then submits the package + attestation to npm. |
-| `package.json` `"repository": { "url": "git+https://github.com/feral-file/ff-cli.git" }` | npm cross-checks this against the provenance ("built from feral-file/ff-cli") and rejects the publish if it doesn't match. |
-| **No `NPM_TOKEN` secret** | OIDC replaces the token entirely. The old secret is deleted; do not re-add. |
+| `node-version: '24'` (only this job) | Node 22's bundled npm 10.x doesn't support OIDC publishing; Node 24 ships npm 11.x. The package's `engines: node >=22` runtime floor for consumers is separate. |
+| `npm publish --provenance` | Generates a sigstore SLSA provenance attestation and submits package + attestation to npm. |
+| `package.json` `"repository": { "url": "git+https://github.com/feral-file/ff-cli.git" }` | npm cross-checks this against provenance ("built from feral-file/ff-cli") and rejects publishes if it doesn't match. |
+| **No `NPM_TOKEN` secret** | OIDC replaces static tokens entirely; do not re-add `NPM_TOKEN`. |
 
-The trust relationship lives at https://www.npmjs.com/package/@feralfile/cli/access — publisher: GitHub Actions, org `feral-file`, repo `ff-cli`, workflow `release.yml`. Changing the workflow filename, repo, or org will break publishes until the trust config is updated.
-
-## Bootstrapping a brand-new npm package
-
-You will probably never do this again for `@feralfile/cli`, but if you ever publish a new scoped package (`@feralfile/something-else`), the chicken-and-egg sequence is:
-
-1. **First publish must come from a logged-in human** (npm Trusted Publishing can only be configured against an existing package). Run `npm publish --access public` locally as a user with publish rights to the org. If your account has 2FA, pass `--otp 123456` inline — the browser auth flow needs a real TTY that `gh`/Claude/CI doesn't provide.
-2. **Configure the trusted publisher** at `https://www.npmjs.com/package/<name>/access` once the package exists. Fields: Publisher = GitHub Actions, Organization = `feral-file`, Repository = `<repo>`, Workflow filename = `release.yml`.
-3. **Confirm `package.json` has a matching `repository.url`** before letting CI publish, or `--provenance` will 422.
-4. **Cut a small follow-up release through CI** to confirm the OIDC path works end-to-end before relying on it.
-5. **Optionally harden**: flip "Publishing access" to "Require 2FA and disallow tokens" so the only way to publish is via the trusted publisher in CI — no laptops, no automation tokens.
+The trust config lives at https://www.npmjs.com/package/@feralfile/cli/access — publisher: GitHub Actions, org `feral-file`, repo `ff-cli`, workflow `release.yml`. Changing the workflow filename, repo, or org breaks publishes until updated there.
 
 ## GitHub Actions workflows
 
-- **`ci.yml`** — formatting, lint, tests, build on Node 22 across ubuntu/macos/windows. Called by `release.yml` and runs on PRs / pushes to `main`.
-- **`release.yml`** — orchestrates a release. Verifies version, runs CI, publishes to npm (Node 24 + OIDC + provenance), and verifies the package is live. Triggers on published GitHub Releases or manual dispatch (beta only).
+- **`ci.yml`** — formatting, lint, tests, build on Node 22 across ubuntu/macos/windows (runs on PRs, pushes to `main`, and via `release.yml`).
+- **`release.yml`** — verifies version, runs CI, publishes to npm (Node 24 + OIDC + provenance), and verifies the package is live. Triggers on published GitHub Releases or manual dispatch (beta only).
 - **`codeql.yml`**, **`dependency-review.yml`** — security scanning.
 
-## Release notes and breaking changes
+## Release notes & required version
 
-GitHub Release text (and any user-facing summary you publish with the version) should state compatibility changes in plain language. **Do not rely on `package.json` `engines` alone**; npm surfaces it inconsistently, and operators skim release notes first.
+Call out breaking changes (including any future `package.json` `engines` floor bump; currently `>=22`) plainly in the GitHub Release description — npm surfaces `engines` inconsistently and operators read release notes first.
 
-### Node.js engine floor (breaking)
+### Required version (`cli_update.required_version`)
 
-`package.json` declares `"engines": { "node": ">=22" }`. Raising the floor from Node 18 (or 20) is a **breaking change** for:
+ff-cli reads `cli_update.required_version` from the remote config document shared with the Feral File app (`https://ff-app-docs.pages.dev/ff-app.json`; see [Required version](./CONFIGURATION.md#required-version)). Installs below it refuse every command that contacts an FF1.
 
-- global installs and `npx @feralfile/cli` on older runtimes
-- CI jobs and images pinned to Node 18 or 20
-- anyone developing from source without upgrading Node
-
-**For the release that first ships this requirement**, copy or adapt the following into the GitHub Release description (and repeat in the upgrade section of internal comms if needed):
-
-> **Breaking — Node.js:** ff-cli now requires **Node.js 22 or newer** (`package.json` `engines`). Node 18 and Node 20 are no longer supported. Upgrade Node on your machines and in CI, or stay on an older ff-cli version until you can migrate.
-
-Later releases only need to repeat this block if the engine floor changes again.
-
-### Required version (forcing an update)
-
-ff-cli reads `cli_update.required_version` from the remote config document
-the Feral File app uses (`https://ff-app-docs.pages.dev/ff-app.json`; see
-[Required version](./CONFIGURATION.md#required-version)). Installs below it
-refuse every command that contacts an FF1.
-
-- Raising it is an operator step on that document, done after the release
-  that users must move to is on npm. Set it to a plain `major.minor.patch`.
-- **Say it in the release notes**: below the required version, FF1 commands
-  print "ff-cli <installed> is no longer supported. Update: npm i -g
-  @feralfile/cli" and exit with status 1, on the FF1's own network too.
-  Scripts, CI jobs and agents that call ff-cli will see that non-zero exit
-  until they update.
-- An install picks a change up within a day (one read attempt a day). To
-  withdraw a wrong value, remove the key or lower it: the next successful
-  read replaces what each install kept.
-- It is a compatibility lever, not a security control. Deleting
-  `required-version.json` from the config directory and blocking the config
-  host bypasses it; never rely on it to keep an old client away from an FF1.
-- Releases older than the first one with this check never read the key.
-  Those installs are told by hand.
+- Raise it on that remote config document **after** the target release is live on npm, using a plain `major.minor.patch`.
+- **Note it in release notes:** below the required version, FF1 commands print `ff-cli <installed> is no longer supported. Update: npm i -g @feralfile/cli` and exit `1`, including on the FF1's LAN. Scripts, CI, and agents will fail until updated.
+- Installs pick up changes within a day (one read attempt/day). To roll back a bad value, remove the key or lower it; the next successful read replaces the cached file.
+- This is a compatibility lever, not a security control (deleting `required-version.json` and blocking the host bypasses it; releases predating the check never read it).
 
 ## Troubleshooting
 
 ### `404 Not Found - PUT https://registry.npmjs.org/@feralfile%2fcli`
 
-npm hides "you don't have publish access" as a 404. Check:
+npm reports missing publish access as 404. Verify:
 
-1. The trusted publisher at https://www.npmjs.com/package/@feralfile/cli/access matches the *running* workflow: organization, repository, workflow filename, environment (or lack thereof).
-2. The job has `permissions: id-token: write`.
-3. You're not somehow still passing an `NPM_TOKEN` / `NODE_AUTH_TOKEN` env var — that flips npm into token-auth mode, and if the token isn't authorized for the scope you'll 404.
+1. The trusted publisher at https://www.npmjs.com/package/@feralfile/cli/access matches org, repo, workflow filename, and environment.
+2. The job sets `permissions: id-token: write`.
+3. No `NPM_TOKEN` / `NODE_AUTH_TOKEN` env var is set (that switches npm to token auth).
 
-### `422 Unprocessable Entity ... "repository.url" is "", expected to match "https://github.com/feral-file/ff-cli" from provenance`
+### `422 Unprocessable Entity ... "repository.url" ... expected to match`
 
-The SLSA provenance attestation records the source repo; npm requires `package.json`'s `repository.url` to match before accepting the publish. Add:
-
-```json
-"repository": {
-  "type": "git",
-  "url": "git+https://github.com/feral-file/ff-cli.git"
-}
-```
+Ensure `package.json` has `"repository": { "type": "git", "url": "git+https://github.com/feral-file/ff-cli.git" }` to match the SLSA provenance source repo.
 
 ### `npm error code MODULE_NOT_FOUND ... Cannot find module 'promise-retry'`
 
-You're trying to `npm install -g npm@latest` on top of a running npm. It overwrites its own files mid-execution and corrupts. Don't upgrade in place — use a Node version that already ships the npm you need. The `publish-npm` job runs Node 24 specifically for this reason.
+Do not run `npm install -g npm@latest` on top of a running npm; use a Node version that already bundles the required npm (Node 24 in `publish-npm`).
 
 ### `EOTP — This operation requires a one-time password`
 
-You're publishing manually from a laptop, and your npm account has 2FA enforced. Either pass `--otp 123456` inline (TOTP code from your authenticator), or run `npm publish` directly in a real terminal where the browser auth flow can complete. **CI never hits this** — OIDC is its own auth path and bypasses 2FA.
+Only occurs on manual local publishes with 2FA enabled: pass `--otp <6-digit>` or run in a real TTY. CI uses OIDC and bypasses 2FA.
 
 ### `Version mismatch: package.json is X but tag is Y`
 
-The `verify-version` job catches this. Fix `package.json` to match the tag and create a new release tag, or delete and recreate the release with the correct tag.
+`verify-version` caught a mismatch. Align `package.json` with the tag and cut a new release, or recreate the release with the matching tag.
 
 ### Release fired but never reached npm
 
-The tag is consumed even when publish fails (you can't republish the same version). Bump to the next patch version and cut a fresh release. Optionally `gh release delete <tag> --cleanup-tag` to remove the never-published tag from the release page.
+The tag is consumed even on failure (cannot republish the same version). Bump to the next patch version and re-run `./scripts/release/cut-release.sh`. Optionally `gh release delete <tag> --cleanup-tag` for the unpublished release.
