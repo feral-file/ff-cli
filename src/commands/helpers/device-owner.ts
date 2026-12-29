@@ -1,8 +1,8 @@
 /**
  * Command actions for Slice 3 FF1 owner-tier device lifecycle & policy controls:
  * `device shutdown`, `device update`, `device factory-reset`, `device wifi-setup`,
- * `device content-policy`, `device series-playback`, `device analytics`, and
- * `device beta`.
+ * `device content-policy`, `device series-playback`, `device analytics`,
+ * `device beta`, and `device gamepad`.
  *
  * Destructive or network-severing commands (`shutdown`, `factory-reset`,
  * `wifi-setup`) require an explicit `<name>` (never acting silently on the
@@ -17,7 +17,11 @@ import {
   stagingStore,
 } from '../../utilities/control/controller-store';
 import { RelaySession } from '../../utilities/control/relay-session';
-import { type DeviceCommandDeps, runDeviceCommand } from '../../utilities/device-command';
+import {
+  type DeviceCommandDeps,
+  type DeviceCommandResult,
+  runDeviceCommand,
+} from '../../utilities/device-command';
 import { resolveConfiguredDevice } from '../../utilities/ff1-compatibility';
 import { deleteTopicId, getTopicId } from '../../utilities/topic-store';
 import { CommandFailure } from './device-control';
@@ -850,12 +854,47 @@ export async function runDeviceSeriesPlayback(
 
 interface BooleanFeatureSpec {
   command: string;
+  /** Owner-tier read command; `getDeviceStatus` (any role) when omitted. */
+  ownerReadCommand?: string;
+  /** Request that sets the feature; `{ enabled }` when omitted. */
+  writeRequest?: (enabled: boolean) => Record<string, unknown>;
+  /** Whether a reply proves the write ran; every reply does when omitted. */
+  confirmsWrite?: (data: Record<string, unknown>) => boolean;
   heading: string;
   fieldLabel: string;
   jsonKey: string;
-  readEnabled: (status: Record<string, unknown>) => boolean;
+  /** Next step to show when the FF1 itself refuses the command. */
+  refusalHint?: string;
+  /** Reads the state from the reply; null when the FF1 did not report one. */
+  readEnabled: (data: Record<string, unknown>) => boolean | null;
 }
 
+function unsupportedFeature(spec: BooleanFeatureSpec, deviceName: string): CommandFailure {
+  return new CommandFailure(
+    `Device "${deviceName}" does not support the ${spec.heading.toLowerCase()} setting`,
+    'Update FF OS to a release that supports it.'
+  );
+}
+
+/**
+ * throwOnFeatureFailure adds the feature's hint to a refusal by the FF1. Such a
+ * refusal is the only failure with neither a code nor details: transport,
+ * pairing and role failures carry their own guidance.
+ */
+function throwOnFeatureFailure(
+  spec: BooleanFeatureSpec,
+  result: DeviceCommandResult
+): asserts result is Extract<DeviceCommandResult, { success: true }> {
+  if (result.success === false && spec.refusalHint && !result.code && !result.details) {
+    throw new CommandFailure(result.error, spec.refusalHint);
+  }
+  throwOnFailure(result);
+}
+
+/**
+ * runBooleanFeatureToggle reads an on/off feature, or sets it (owner tier)
+ * when `--enable` or `--disable` is passed.
+ */
 async function runBooleanFeatureToggle(
   spec: BooleanFeatureSpec,
   name: string | undefined,
@@ -871,16 +910,20 @@ async function runBooleanFeatureToggle(
     const status = await runDeviceCommand(
       {
         deviceName: name,
-        command: 'getDeviceStatus',
+        command: spec.ownerReadCommand ?? 'getDeviceStatus',
         request: {},
         relayerFallback: true,
         retry: true,
+        requireOwner: spec.ownerReadCommand !== undefined,
       },
       safeDeps
     );
-    throwOnFailure(status);
+    throwOnFeatureFailure(spec, status);
 
     const enabled = spec.readEnabled(status.data);
+    if (enabled === null) {
+      throw unsupportedFeature(spec, status.deviceName);
+    }
     if (options.json) {
       console.log(
         JSON.stringify(
@@ -915,13 +958,16 @@ async function runBooleanFeatureToggle(
     {
       deviceName: name,
       command: spec.command,
-      request: { enabled },
+      request: spec.writeRequest?.(enabled) ?? { enabled },
       relayerFallback: true,
       requireOwner: true,
     },
     safeDeps
   );
-  throwOnFailure(result);
+  throwOnFeatureFailure(spec, result);
+  if (spec.confirmsWrite && !spec.confirmsWrite(result.data)) {
+    throw unsupportedFeature(spec, result.deviceName);
+  }
 
   if (options.json) {
     console.log(
@@ -988,6 +1034,41 @@ export function runDeviceBeta(
       fieldLabel: 'Beta features:',
       jsonKey: 'betaFeaturesEnabled',
       readEnabled: (data) => data.betaFeaturesEnabled === true,
+    },
+    name,
+    options,
+    deps
+  );
+}
+
+/**
+ * runDeviceGamepad reads (`getArtworkPermissions`) or sets
+ * (`setArtworkPermissions`) whether web works on an FF1 can read gamepads.
+ * Both are owner tier.
+ *
+ * FF OS releases without these commands refuse them in wording that depends on
+ * the release, so every refusal by the FF1 names an FF OS update as a cause. A
+ * reply counts only when it reports the setting or `ok: true`.
+ */
+export function runDeviceGamepad(
+  name: string | undefined,
+  options: ToggleFeatureOptions = {},
+  deps: DeviceCommandDeps = {}
+): Promise<void> {
+  return runBooleanFeatureToggle(
+    {
+      command: 'setArtworkPermissions',
+      ownerReadCommand: 'getArtworkPermissions',
+      writeRequest: (enabled) => ({ gamepad: enabled }),
+      confirmsWrite: (data) => data.ok === true,
+      refusalHint: 'If this FF1 runs an FF OS release without gamepad support, update FF OS.',
+      heading: 'Gamepad access',
+      fieldLabel: 'Gamepad access:',
+      jsonKey: 'gamepadEnabled',
+      readEnabled: (data) => {
+        const gamepad = (data.artworkPermissions as { gamepad?: unknown } | undefined)?.gamepad;
+        return typeof gamepad === 'boolean' ? gamepad : null;
+      },
     },
     name,
     options,
