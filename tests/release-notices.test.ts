@@ -100,3 +100,43 @@ test('invalid npm versions and terminal controls never reach the terminal', asyn
   assert.match(messages[0], /Hello/);
   assert.doesNotMatch(messages[0], /\x1b|npm i/);
 });
+
+test('prints the full new entries without dates, coverage footers or older notes', async (t) => {
+  const { run, messages, sources } = fixture(t);
+  await run(1);
+  sources.notes = [
+    '### FF OS 3.2.7 — Resume',
+    '',
+    '**Resume playback.** Pick up where you left off.',
+    '',
+    '- **Offline.** Saved works resume.',
+    '- **Playlists.** Keep the last work.',
+    '',
+    'Covers FF OS 3.2.7.',
+    '---',
+    '## Yesterday',
+    '### More changes',
+    'Use `find` to search.\x1b[2J',
+    '---',
+    notes,
+  ].join('\r\n');
+  await run(day + 1);
+  assert.equal(
+    messages[1],
+    [
+      '',
+      'FF OS 3.2.7 — Resume',
+      '',
+      'Resume playback. Pick up where you left off.',
+      '',
+      '• Offline. Saved works resume.',
+      '• Playlists. Keep the last work.',
+      '',
+      'More changes',
+      '',
+      'Use find to search.',
+    ].join('\n')
+  );
+  await run(2 * day + 1);
+  assert.equal(messages.length, 2);
+});

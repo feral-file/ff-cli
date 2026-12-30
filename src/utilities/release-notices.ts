@@ -37,25 +37,56 @@ function readState(file: string): State {
   return { attemptedAt: -Infinity };
 }
 
-// Match the mobile app: only the first heading identifies a revision.
-// If the old title disappeared, avoid dumping the entire archive.
+// Keep paragraph breaks and indent wrapped list items. Treat remote text as
+// plain terminal copy, never as terminal formatting instructions.
+function renderLine(line: string): string {
+  const text = stripVTControlCharacters(line)
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim();
+  const bullet = /^[-*] +/.test(text);
+  const width = Math.min(76, process.stderr.columns || 76);
+  const words = text.replace(/^[-*] +/, '').split(/\s+/);
+  let row = (bullet ? '• ' : '') + words[0];
+  const rows: string[] = [];
+  for (const word of words.slice(1)) {
+    if (row.length + 1 + word.length > width) {
+      rows.push(row);
+      row = (bullet ? '  ' : '') + word;
+    } else {
+      row += ' ' + word;
+    }
+  }
+  return [...rows, row].join('\n');
+}
+
+// Match the app's section boundaries. The title alone identifies a revision,
+// so editing a paragraph never causes another notice.
 function collect(markdown: string, state: State): string[] {
-  const headings = [...markdown.matchAll(/^###[ \t]+(\S[^\r\n]*)/gm)];
+  const source = markdown.replace(/\r\n/g, '\n');
+  const headings = [...source.matchAll(/^###[ \t]+(\S[^\n]*)/gm)];
   const first = headings[0];
   if (!first || first[1].trim() === state.title) {
     return [];
   }
   const previous = headings.findIndex((h) => h[1].trim() === state.title);
-  const current =
-    previous < 0
-      ? markdown.slice(first.index).split(/^##[ \t]+/m, 1)[0]
-      : markdown.slice(first.index, headings[previous].index);
+  const entries: string[] = [];
+  for (const [index, heading] of headings.entries()) {
+    if (index === previous) {
+      break;
+    }
+    const section = source.slice(heading.index + heading[0].length, headings[index + 1]?.index);
+    const body = section.split(/^(?:---|Covers |##[ \t]+)/m, 1)[0].trim();
+    const title = renderLine(heading[1]);
+    entries.push(body ? title + '\n\n' + body.split('\n').map(renderLine).join('\n') : title);
+    // No saved heading in the document: show just the newest date.
+    if (previous < 0 && /^##[ \t]+/m.test(section)) {
+      break;
+    }
+  }
   state.title = first[1].trim();
-  const lines = headings
-    .filter((h) => h.index < first.index + current.length)
-    .map((h) => stripVTControlCharacters(h[1].trim()).replace(/\p{Cc}/gu, ' '));
-  lines.push('Release notes: https://docs.feralfile.com/changelog/');
-  return lines;
+  return entries;
 }
 
 async function read(url: string, request: typeof fetch): Promise<string> {
@@ -116,7 +147,7 @@ export async function notifyReleases(installed: string, options: Options = {}): 
         lines.push('ff-cli ' + latest + ' is available. Update: npm i -g @feralfile/cli');
       }
       if (lines.length) {
-        (options.write ?? console.error)('\n' + lines.join('\n'));
+        (options.write ?? console.error)('\n' + lines.join('\n\n'));
       }
       state.attemptedAt = now;
       fs.writeFileSync(pending, JSON.stringify(state) + '\n');

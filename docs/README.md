@@ -6,7 +6,7 @@ Requires **Node.js 22+**.
 
 ## Release notices
 
-After a successful interactive command, ff-cli checks the [public changelog](https://docs.feralfile.com/changelog/) and npm at most once every 24 hours. The two requests run together with a two-second timeout each. The first `###` title identifies the whole changelog. When it changes, ff-cli prints the headlines above the saved title. On the first check or if the old title is gone, it prints the newest date’s headlines. Edits below an unchanged first title stay quiet. Follow the link for the full notes.
+After a successful interactive command, ff-cli checks the [public changelog](https://docs.feralfile.com/changelog/) and npm at most once every 24 hours. The two requests run together with a two-second timeout each. The first `###` title identifies the whole changelog. When it changes, ff-cli prints each new title and its release notes above the saved title. On the first check or if the old title is gone, it prints the newest date’s entries. Edits below an unchanged first title stay quiet. Paragraphs and lists are formatted for the terminal. Publication footers stay on the website.
 
 If npm has a newer stable CLI, ff-cli also prints the upgrade command once per available version. It never installs an update. The [required version check](./CONFIGURATION.md#required-version) still runs before commands that contact an FF1.
 
