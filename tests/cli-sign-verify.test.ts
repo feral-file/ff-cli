@@ -544,6 +544,50 @@ describe('ff1 verify/validate/sign CLI integration', () => {
     }
   });
 
+  test('sign uses the curator role when none is configured, and warns only when no FF1-accepted role signed', () => {
+    const dir = makeWorkspace();
+    try {
+      const { privateKey } = generateKeyPairSync('ed25519');
+      writeFileSync(
+        join(dir, 'config.json'),
+        JSON.stringify({
+          playlist: {
+            privateKey: privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
+          },
+        }),
+        'utf-8'
+      );
+      const roles = (path: string) =>
+        (
+          JSON.parse(readFileSync(path, 'utf-8')) as { signatures: Array<{ role: string }> }
+        ).signatures.map(({ role }) => role);
+      const file = copyFixture(dir, 'validUnsignedOpenV11');
+      const env = { PLAYLIST_ROLE: undefined };
+
+      const agent = join(dir, 'agent.json');
+      const asAgent = runCli(dir, ['sign', file, '-r', 'agent', '-o', agent], env);
+      expectOk(asAgent, 'sign as agent');
+      assert.deepEqual(roles(agent), ['agent']);
+      assert.match(asAgent.stdout, /FF1 that checks signatures will not play this/);
+      assert.ok(asAgent.stdout.includes(`ff-cli sign ${agent} -r curator`), asAgent.stdout);
+      assert.doesNotMatch(asAgent.stdout, /playlist\.role/);
+
+      const configured = runCli(dir, ['sign', file, '-o', join(dir, 'env.json')], {
+        PLAYLIST_ROLE: 'agent',
+      });
+      expectOk(configured, 'sign with agent configured');
+      assert.match(configured.stdout, /set it to curator/);
+
+      // The remedy the warning names: signing appends, and the document then has a curator.
+      const byDefault = runCli(dir, ['sign', agent], env);
+      expectOk(byDefault, 'sign with no role configured');
+      assert.deepEqual(roles(agent), ['agent', 'curator']);
+      assert.doesNotMatch(byDefault.stdout, /will not play/);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test('sign CLI rejects an unsupported --role override', () => {
     const dir = makeWorkspace();
     try {

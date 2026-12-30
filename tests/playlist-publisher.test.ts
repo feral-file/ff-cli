@@ -283,7 +283,7 @@ test('publishPlaylist accepts a declared curator who signed in the curator role'
 test('every publish remedy names the curator role, so following one cannot fail the next gate', async () => {
   // A remedy that hands back a document this same preflight rejects is worse than no remedy: the user
   // follows the instruction exactly and hits a second failure. Both recovery paths tell people to sign,
-  // and plain `ff-cli sign` uses playlist.role, whose shipped default is `agent` — which the owner-role
+  // and plain `ff-cli sign` uses playlist.role, which may be configured as `agent` — which the owner-role
   // gate then refuses. Pin the role on every remedy so the sequence terminates.
   const dir = makeTempDir();
   try {

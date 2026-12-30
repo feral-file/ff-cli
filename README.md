@@ -49,7 +49,7 @@ ff-cli setup --non-interactive \
   --device-name "Living Room"
 
 # Or supply your own key (base64 PKCS#8 DER, 32-byte seed as hex/base64, or PEM)
-ff-cli setup -y --key "<private-key>" --role agent
+ff-cli setup -y --key "<private-key>"
 ```
 
 `--generate-key`, `--key`, and `--key-file` refuse to replace a signing key that is already configured, because that key owns the playlists you published. Add `--force` only when you mean to replace it.

@@ -412,7 +412,7 @@ async function preflightPlaylistForUpload(playlist: Playlist): Promise<PublishRe
         `    2. declare your key: "curators": [{ "name": "Your name", "key": "<did:key from ff-cli status>" }]\n` +
         `    3. ff-cli sign <file> -r ${OWNER_ROLE}\n` +
         `  The role matters: a declared key counts as an owner only when it also signed as "${OWNER_ROLE}",\n` +
-        `  and plain "ff-cli sign" uses playlist.role, which defaults to "agent".`,
+        `  and plain "ff-cli sign" uses playlist.role, which your config may set to another role.`,
     };
   }
 

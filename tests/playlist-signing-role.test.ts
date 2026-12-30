@@ -31,9 +31,9 @@ describe('DP-1 playlist signing role helpers', () => {
     assert.equal(resolveDp1PlaylistSigningRole('', '  curator  '), 'curator');
   });
 
-  test('normalizes non-string fallback roles to the default agent role', () => {
-    assert.equal(normalizeDp1PlaylistSigningRole(undefined, 123), 'agent');
-    assert.equal(resolveDp1PlaylistSigningRole('', 123 as never), 'agent');
+  test('normalizes non-string fallback roles to the default curator role', () => {
+    assert.equal(normalizeDp1PlaylistSigningRole(undefined, 123), 'curator');
+    assert.equal(resolveDp1PlaylistSigningRole('', 123 as never), 'curator');
   });
 
   test('rejects invalid explicit or fallback roles with a consistent error', () => {

@@ -177,6 +177,24 @@ export const signCommand = new Command('sign')
           } else if (result.playlist?.signature) {
             console.log(chalk.dim(`  Signature: ${result.playlist.signature.substring(0, 30)}...`));
           }
+          // An FF1 that checks signatures judges the whole document, so an `agent` entry beside a
+          // curator's or a feed's is fine; warn only when neither is there.
+          const signatures: Array<{ role?: string }> = result.playlist?.signatures ?? [];
+          if (!signatures.some(({ role }) => role === 'curator' || role === 'feed')) {
+            console.log(
+              chalk.yellow(
+                '  An FF1 that checks signatures will not play this: it has no curator or feed signature.\n' +
+                  `  Add one: ff-cli sign ${result.outputPath} -r curator`
+              )
+            );
+            if (!options.role) {
+              console.log(
+                chalk.yellow(
+                  '  The role came from playlist.role (or PLAYLIST_ROLE); set it to curator to sign that way every time.'
+                )
+              );
+            }
+          }
           console.log();
         } else {
           console.error(chalk.red('\nSign failed:'), result.error);
