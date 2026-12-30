@@ -28,7 +28,7 @@ DP-1 playlist signing and ownership settings.
   - **PKCS#8 DER as hex**
   - In `verify`, omitting `--public-key` derives a PEM public key from `privateKey` for **legacy flat `signature` strings only** (not `signatures[]`).
 - **`playlist.curatorName`** (default `ff-cli`, env `PLAYLIST_CURATOR_NAME`): public name written into `curators[]` before signing in `find`/`build`. The sample placeholder `YOUR_CURATOR_NAME` is treated as unset. Inspect your `did:key` with `ff-cli status [--key-file <path>]`.
-- **`playlist.role`** (env `PLAYLIST_ROLE`): DP-1 signing role for `ff-cli sign` (`agent`, `feed`, `curator`, `institution`, or `licensor`). `config.json.example` sets `curator` (code default when omitted is `agent`, which `ff-cli publish` refuses). Does not affect `find`/`build`, which always sign as `curator`.
+- **`playlist.role`** (env `PLAYLIST_ROLE`): DP-1 signing role for `ff-cli sign` (`agent`, `feed`, `curator`, `institution`, or `licensor`). Defaults to `curator`. An FF1 that checks signatures plays a document only with a `curator` or `feed` signature, and `ff-cli publish` refuses a declared key that did not sign as `curator`. Does not affect `find`/`build`, which always sign as `curator`.
 
 ### Where the signing key can come from
 

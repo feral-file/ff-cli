@@ -14,6 +14,7 @@ import { resolveExplicitSigningKey } from '../utilities/signing-key-source';
 import { playlistSigningDidKey } from '../utilities/signing-identity';
 import {
   DP1_PLAYLIST_SIGNING_ROLES,
+  DEFAULT_DP1_PLAYLIST_SIGNING_ROLE,
   resolveDp1PlaylistSigningRole,
 } from '../utilities/playlist-signing-role';
 
@@ -230,9 +231,12 @@ export const setupCommand = new Command('setup')
       // config keeps no key; skipping it there silently dropped --role.
       if (signingKey || keyFromEnv) {
         if (nonInteractive) {
-          // Role precedence: --role, then existing role, then 'agent'.
+          // Role precedence: --role, then existing role, then the default.
           try {
-            signingRole = resolveDp1PlaylistSigningRole(options.role, signingRole || 'agent');
+            signingRole = resolveDp1PlaylistSigningRole(
+              options.role,
+              signingRole || DEFAULT_DP1_PLAYLIST_SIGNING_ROLE
+            );
           } catch (error) {
             throw new Error(
               `Invalid --role: ${(error as Error).message} ` +
@@ -244,10 +248,13 @@ export const setupCommand = new Command('setup')
           const roleHint = DP1_PLAYLIST_SIGNING_ROLES.join(', ');
           while (true) {
             const roleAnswer = await ask(
-              `Signing role (${roleHint}) [${currentRole || 'agent'}]: `
+              `Signing role (${roleHint}) [${currentRole || DEFAULT_DP1_PLAYLIST_SIGNING_ROLE}]: `
             );
             try {
-              signingRole = resolveDp1PlaylistSigningRole(roleAnswer, signingRole || 'agent');
+              signingRole = resolveDp1PlaylistSigningRole(
+                roleAnswer,
+                signingRole || DEFAULT_DP1_PLAYLIST_SIGNING_ROLE
+              );
               break;
             } catch (error) {
               console.log(chalk.red((error as Error).message));

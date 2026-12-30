@@ -62,7 +62,7 @@ describe('DP-1 v1.1.0 signing', () => {
       assert.equal(typeof signature, 'object');
       assert.ok(signature);
       assert.equal(signature.alg, 'ed25519');
-      assert.equal(signature.role, 'agent');
+      assert.equal(signature.role, 'curator');
       assert.match(signature.kid, /^did:key:/);
       assert.equal(typeof signature.payload_hash, 'string');
       assert.equal(typeof signature.sig, 'string');

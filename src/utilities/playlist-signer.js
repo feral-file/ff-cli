@@ -4,7 +4,7 @@
  */
 
 const { getPlaylistConfig } = require('../config');
-const { isDp1PlaylistSigningRole } = require('./playlist-signing-role');
+const { resolveDp1PlaylistSigningRole } = require('./playlist-signing-role');
 const { parsePlaylistPrivateKeyToKeyObject } = require('./ed25519-key-derive');
 const { parseDp1Json } = require('./playlist-json');
 
@@ -62,7 +62,7 @@ async function signPlaylist(playlist, privateKeyBase64, roleOverride) {
     const dp1 = await loadDp1();
     const raw = Buffer.from(JSON.stringify(playlistToSign));
     const config = getPlaylistConfig();
-    const role = resolvePlaylistSigningRole(roleOverride || config.role);
+    const role = resolveDp1PlaylistSigningRole(roleOverride || config.role);
     const normalizedKey = normalizeSigningKeyToBase64Pkcs8(privateKey);
 
     if (typeof dp1.SignMultiEd25519 === 'function') {
@@ -169,7 +169,7 @@ async function signPlaylistFile(playlistPath, privateKeyBase64, outputPath, role
       );
     }
     const privateKey = privateKeyBase64 !== undefined ? privateKeyBase64 : config.privateKey;
-    const role = resolvePlaylistSigningRole(roleOverride || config.role);
+    const role = resolveDp1PlaylistSigningRole(roleOverride || config.role);
 
     const validation = await validatePlaylistForSigning(playlist);
     if (!validation.valid) {
@@ -555,19 +555,6 @@ module.exports = {
   // key is malformed. Duplicating the normalizer there would let the two paths drift.
   normalizeSigningKeyToBase64Pkcs8,
 };
-
-function resolvePlaylistSigningRole(role) {
-  const candidate = typeof role === 'string' ? role.trim() : '';
-  const effectiveRole = candidate || 'agent';
-
-  if (!isDp1PlaylistSigningRole(effectiveRole)) {
-    throw new Error(
-      `Unsupported DP-1 playlist signing role "${effectiveRole}". Expected one of: agent, feed, curator, institution, licensor`
-    );
-  }
-
-  return effectiveRole;
-}
 
 async function validatePlaylistForSigning(playlist) {
   const dp1 = await loadDp1();
