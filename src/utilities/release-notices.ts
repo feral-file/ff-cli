@@ -7,11 +7,11 @@ import { isBelow } from './required-version';
 const day = 24 * 60 * 60 * 1000;
 const changelog = 'https://docs.feralfile.com/docs/changelog.md';
 const registry = 'https://registry.npmjs.org/@feralfile%2fcli/latest';
-const heading = /^### (Feral File Mobile App|FF OS|ff-cli) (\d+\.\d+\.\d+) — (.+)$/gm;
 
 interface State {
   attemptedAt: number;
-  versions: Record<string, string>;
+  title?: string;
+  npm?: string;
 }
 
 interface Options {
@@ -24,47 +24,37 @@ interface Options {
 function readState(file: string): State {
   try {
     const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (
-      typeof state?.attemptedAt === 'number' &&
-      state.versions &&
-      typeof state.versions === 'object' &&
-      !Array.isArray(state.versions) &&
-      Object.values(state.versions).every(
-        (value) => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value)
-      )
-    ) {
-      return state;
+    if (typeof state?.attemptedAt === 'number') {
+      return {
+        attemptedAt: state.attemptedAt,
+        title: typeof state.title === 'string' ? state.title : undefined,
+        npm: typeof state.npm === 'string' ? state.npm : undefined,
+      };
     }
   } catch {
-    // No usable history. Start with the latest entry per product.
+    // No usable history. Start with the latest date.
   }
-  return { attemptedAt: -Infinity, versions: {} };
+  return { attemptedAt: -Infinity };
 }
 
-// Compare each heading against the previous run, not the maximum reached
-// during this scan. Several releases can land between two terminal sessions.
-function collect(markdown: string, versions: State['versions']): string[] {
-  const previous = { ...versions };
-  const emitted = new Set<string>();
-  const lines: string[] = [];
-  for (const [, product, version, title] of markdown.matchAll(heading)) {
-    const key = product + ' ' + version;
-    if (emitted.has(key)) {
-      continue;
-    }
-    if (previous[product] ? !isBelow(previous[product], version) : versions[product]) {
-      continue;
-    }
-    emitted.add(key);
-    if (!versions[product] || isBelow(versions[product], version)) {
-      versions[product] = version;
-    }
-    const text = stripVTControlCharacters(title).replace(/\p{Cc}/gu, ' ');
-    lines.push(key + ' — ' + text);
+// Match the mobile app: only the first heading identifies a revision.
+// If the old title disappeared, avoid dumping the entire archive.
+function collect(markdown: string, state: State): string[] {
+  const headings = [...markdown.matchAll(/^###[ \t]+(\S[^\r\n]*)/gm)];
+  const first = headings[0];
+  if (!first || first[1].trim() === state.title) {
+    return [];
   }
-  if (lines.length) {
-    lines.push('Release notes: https://docs.feralfile.com/changelog/');
-  }
+  const previous = headings.findIndex((h) => h[1].trim() === state.title);
+  const current =
+    previous < 0
+      ? markdown.slice(first.index).split(/^##[ \t]+/m, 1)[0]
+      : markdown.slice(first.index, headings[previous].index);
+  state.title = first[1].trim();
+  const lines = headings
+    .filter((h) => h.index < first.index + current.length)
+    .map((h) => stripVTControlCharacters(h[1].trim()).replace(/\p{Cc}/gu, ' '));
+  lines.push('Release notes: https://docs.feralfile.com/changelog/');
   return lines;
 }
 
@@ -110,7 +100,7 @@ export async function notifyReleases(installed: string, options: Options = {}): 
         read(changelog, request),
         read(registry, request),
       ]);
-      const lines = collect(markdown, state.versions);
+      const lines = collect(markdown, state);
       let latest: unknown;
       try {
         latest = JSON.parse(metadata).version;
@@ -120,17 +110,17 @@ export async function notifyReleases(installed: string, options: Options = {}): 
       if (
         typeof latest === 'string' &&
         isBelow(installed, latest) &&
-        isBelow(state.versions.npm ?? installed, latest)
+        isBelow(state.npm ?? installed, latest)
       ) {
-        state.versions.npm = latest;
+        state.npm = latest;
         lines.push('ff-cli ' + latest + ' is available. Update: npm i -g @feralfile/cli');
+      }
+      if (lines.length) {
+        (options.write ?? console.error)('\n' + lines.join('\n'));
       }
       state.attemptedAt = now;
       fs.writeFileSync(pending, JSON.stringify(state) + '\n');
       fs.renameSync(pending, file);
-      if (lines.length) {
-        (options.write ?? console.error)('\n' + lines.join('\n'));
-      }
     } catch {
       fs.rmSync(pending, { force: true });
     }

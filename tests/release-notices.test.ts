@@ -10,6 +10,7 @@ const notes = [
   '### FF OS 3.2.6 — Downloads',
   '### Feral File Mobile App 1.9.47 — Profiles',
   '### ff-cli 4.7.3 — Find',
+  '## Earlier',
   '### FF OS 3.2.5 — Older',
 ].join('\n');
 
@@ -39,23 +40,36 @@ function fixture(t: import('node:test').TestContext) {
   return { run, messages, sources, requests: () => requests };
 }
 
-test('only the newest initial headlines, then every new release exactly once', async (t) => {
+test('one first heading gates all notices, even across concurrent commands', async (t) => {
   const { run, messages, sources, requests } = fixture(t);
   await Promise.all([run(1), run(1)]);
   await run(2);
   assert.equal(requests(), 2);
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /FF OS 3.2.6.*Downloads/s);
-  assert.match(messages[0], /Mobile App 1.9.47/);
-  assert.match(messages[0], /ff-cli 4.7.3/);
+  assert.match(messages[0], /Downloads.*Profiles/s);
   assert.doesNotMatch(messages[0], /Older|npm i/);
-  sources.notes =
-    '### FF OS 3.2.10 — Ten\n### FF OS 3.2.9 — Nine\n### FF OS 3.2.9 — Duplicate\n' + notes;
+  sources.notes = notes.replace('Profiles', 'Edited');
   await run(day + 1);
-  assert.match(messages[1], /Ten.*Nine/s);
-  assert.doesNotMatch(messages[1], /Duplicate|Downloads|Mobile App|ff-cli|npm i/);
-  sources.notes = notes;
+  assert.equal(messages.length, 1);
+  sources.notes = '### A system change\r\n## Yesterday\r\n### FF OS 1.0.0 — Rollback\r\n' + notes;
   await run(2 * day + 1);
+  assert.match(messages[1], /A system change.*Rollback/s);
+  assert.doesNotMatch(messages[1], /Downloads|Profiles/);
+  await run(3 * day + 1);
+  assert.equal(messages.length, 2);
+});
+
+test('a renamed heading triggers the newest date, invalid pages preserve it', async (t) => {
+  const { run, messages, sources } = fixture(t);
+  await run(1);
+  sources.notes = notes.replace('Downloads', 'New title');
+  await run(day + 1);
+  assert.match(messages[1], /New title/);
+  assert.doesNotMatch(messages[1], /Older/);
+  sources.notes = '## Empty';
+  await run(2 * day + 1);
+  sources.notes = notes.replace('Downloads', 'New title');
+  await run(3 * day + 1);
   assert.equal(messages.length, 2);
 });
 
