@@ -4,6 +4,14 @@ Public command reference for `@feralfile/cli` covering non-obvious behavior beyo
 
 Requires **Node.js 22+**.
 
+## Release notices
+
+After a successful interactive command, ff-cli checks the [public changelog](https://docs.feralfile.com/changelog/) and npm at most once every 24 hours. The two requests run together with a two-second timeout each. The first check prints the latest FF OS, mobile app and ff-cli headlines. Later checks print each new release once, including multiple releases between visits. Follow the link for the full notes.
+
+If npm has a newer stable CLI, ff-cli also prints the upgrade command once per available version. It never installs an update. The [required version check](./CONFIGURATION.md#required-version) still runs before commands that contact an FF1.
+
+Notices go to stderr. Pipes, redirected streams, CI, `--json` and `--non-interactive` skip the check. The timestamp and versions live in `release-notices.json` beside your user config. No command arguments or device information are sent.
+
 ## Setup & configuration
 
 ```bash

@@ -40,6 +40,7 @@ import { reportCommand } from './src/commands/report';
 import { hiddenAliasHelp } from './src/commands/helpers/hidden-alias-help';
 import { installRelayPairingChannel } from './src/utilities/control/relay-pairing-channel';
 import { enforceRequiredVersion } from './src/utilities/required-version';
+import { notifyReleases } from './src/utilities/release-notices';
 
 // Load version from package.json. Try the built location first
 // (dist/index.js -> ../package.json) and fall back to dev (./package.json).
@@ -93,5 +94,22 @@ installRelayPairingChannel();
 program.hook('preAction', (_program, actionCommand) =>
   enforceRequiredVersion(actionCommand, packageVersion)
 );
+
+// Keep optional notices out of pipes, automation and failed commands.
+program.hook('postAction', async (_program, command) => {
+  const { json, nonInteractive } = command.optsWithGlobals();
+  if (
+    !process.stdin.isTTY ||
+    !process.stdout.isTTY ||
+    !process.stderr.isTTY ||
+    process.env.CI ||
+    process.exitCode ||
+    json ||
+    nonInteractive
+  ) {
+    return;
+  }
+  await notifyReleases(packageVersion);
+});
 
 void program.parseAsync();
