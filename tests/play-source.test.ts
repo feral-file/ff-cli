@@ -107,6 +107,33 @@ describe('resolvePlaySource', () => {
     }
   });
 
+  test('a media file is recognized by its Content-Type without reading it', async () => {
+    // The body never ends, so reading it would hit the request deadline and
+    // print a note that ff-cli could not read the URL.
+    const original = global.fetch;
+    let cancelled = false;
+    global.fetch = async () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'video/mp4' } }
+      );
+
+    try {
+      const result = await resolvePlaySource('https://example.com/no-extension', undefined);
+      assert.equal(result.kind, 'media');
+      if (result.kind === 'media') {
+        assert.equal(result.note, undefined);
+      }
+      assert.equal(cancelled, true);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   test('falls back to kind=media with a note when the server refuses the CLI', async () => {
     // Bot protection often answers 403 to a command-line client while the
     // device, fetching as a browser, gets the page. Send it, but say so.

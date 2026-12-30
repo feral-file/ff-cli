@@ -52,7 +52,9 @@ export type PlaylistUrlLoadErrorKind = 'status' | 'network' | 'read' | 'json' | 
  *   mid-download). Nothing was learned about the URL, so it is not "not a
  *   playlist" either.
  * - `json`: an OK answer, read in full, that is not JSON. This is what every
- *   ordinary web page and media file produces. `body` holds the text that was
+ *   ordinary web page and media file produces. An answer whose Content-Type
+ *   is video, audio or image is `json` too, unread and without a `body`.
+ *   Otherwise `body` holds the text that was
  *   read and `finalUrl` the URL it was served from after redirects, so a
  *   caller can look for the playlist a web page declares (see
  *   loadDeclaredPlaylist) without fetching the page a second time.
@@ -122,6 +124,14 @@ async function loadPlaylistUrl(url: string): Promise<LoadedPlaylist> {
       `Failed to fetch playlist URL: ${response.status} ${response.statusText}`,
       { kind: 'status', status: response.status }
     );
+  }
+
+  // A media file is not a playlist, and reading one to find that out can take
+  // longer than the request deadline.
+  const contentType = response.headers.get('content-type') ?? '';
+  if (/^\s*(video|audio|image)\//i.test(contentType)) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new PlaylistUrlLoadError(`${url} is ${contentType}, not a playlist`, { kind: 'json' });
   }
 
   let playlistBytes: Uint8Array;
@@ -442,9 +452,9 @@ export async function checkWebPageUrl(url: string): Promise<string | undefined> 
  * synthesized single-item playlist so direct media URLs and web pages still
  * work.
  *
- * The "URL → playlist or media" path uses throw-and-fallback because there
- * is no cheap way to distinguish a 200-OK media file from a malformed
- * playlist response without trying to parse it.
+ * The "URL → playlist or media" path uses throw-and-fallback because, unless
+ * the server labels it as media, a 200-OK media file cannot be told from a
+ * malformed playlist response without trying to parse it.
  *
  * Not every failure falls back: a URL that does not exist is refused (see
  * refusalForLoadFailure). Other failures (403 from bot protection, 5xx,
