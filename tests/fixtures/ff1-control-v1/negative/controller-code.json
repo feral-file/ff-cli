@@ -1,0 +1,25 @@
+{
+  "name": "controller-code",
+  "kind": "controllerCode",
+  "description": "Nonces for which no code is shown (§5.6.5).",
+  "cases": [
+    {
+      "description": "The revealed nonce is not the one the QR commits to.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "na": "tkvHlf7MSy_It5SfTfO0Nw",
+      "nc": "8IGLHxp_zLDR7wfA6MIg6w"
+    },
+    {
+      "description": "A controller nonce of 15 bytes.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "na": "tkvHlf7MSy_It5SfTfO0Nw",
+      "nc": "f9ZREEVZjXjGus9ifnUR"
+    },
+    {
+      "description": "An owner nonce of 15 bytes.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "na": "tkvHlf7MSy_It5SfTfO0",
+      "nc": "f9ZREEVZjXjGus9ifnURpg"
+    }
+  ]
+}

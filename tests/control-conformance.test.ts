@@ -3,8 +3,10 @@
  * every vector in tests/fixtures/ff1-control-v1 (vendored from the Go
  * reference; see SOURCE.md there) against the CLI codec, plus round-trips of
  * the CLI's own requests through an independent node:crypto device opener.
- * The controllerQR and registration vectors (§5.6) run in
- * tests/control-registration.test.ts.
+ * The controllerQR, controllerCode and registration vectors (§5.6) run in
+ * tests/control-registration.test.ts, the controllerLink builds (§5.6.1.1) in
+ * tests/device-pair-link.test.ts; ff-cli reads no link, so it has no parser
+ * to run the other link cases against.
  */
 
 import assert from 'node:assert/strict';
@@ -102,15 +104,17 @@ describe('ff1-control-v1 fixture inventory', () => {
           'reply',
           'approvalCode',
           'controllerQR',
+          'controllerLink',
+          'controllerCode',
           'registration',
         ].includes(kind),
         kind
       );
     }
-    // 85 files at ffos-user feat/3551-display-grants: keys.json + 20 positive
-    // + 64 negative (SOURCE.md).
-    assert.equal(positive.length, 20);
-    assert.equal(negative.length, 64);
+    // 89 files at ffos fix/phone-owner-anchor: keys.json + 22 positive
+    // + 66 negative (SOURCE.md).
+    assert.equal(positive.length, 22);
+    assert.equal(negative.length, 66);
   });
 
   test('the reordered-ctr vector is accepted (ctr inside the window, unseen)', async () => {

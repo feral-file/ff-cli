@@ -1,0 +1,28 @@
+{
+  "name": "controller-code",
+  "kind": "controllerCode",
+  "description": "code = decimal, 6 digits, of uint32be(SHA-256(UTF-8 \"ff1-controller-code/v1|\" + qr + \"|\" + na + \"|\" + nc)[0:4]) mod 1000000, with na and nc as the b64u strings; cc in the QR is b64u(SHA-256(nc bytes)[0:16]) (§5.6.5).",
+  "cases": [
+    {
+      "description": "A ff-cli controller QR.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "na": "tkvHlf7MSy_It5SfTfO0Nw",
+      "nc": "f9ZREEVZjXjGus9ifnURpg",
+      "code": "894920"
+    },
+    {
+      "description": "Another owner nonce gives another code.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "na": "uU-NrY0ihJab7m5Kmkk5Lw",
+      "nc": "f9ZREEVZjXjGus9ifnURpg",
+      "code": "767314"
+    },
+    {
+      "description": "The code covers the whole payload, the label included.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Studio | desk",
+      "na": "tkvHlf7MSy_It5SfTfO0Nw",
+      "nc": "f9ZREEVZjXjGus9ifnURpg",
+      "code": "793826"
+    }
+  ]
+}

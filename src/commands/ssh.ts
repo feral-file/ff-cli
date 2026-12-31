@@ -11,7 +11,10 @@ export const sshCommand = new Command('ssh')
   .argument('<action>', 'Action: enable or disable')
   .option('-d, --device <name>', 'Device name (uses first device if not specified)')
   .option('--pubkey <path>', 'SSH public key file (required for enable)')
-  .option('--ttl <duration>', 'Auto-disable after duration (e.g. 30m, 2h, 900s)')
+  .option(
+    '--ttl <duration>',
+    'Close SSH again after this long (e.g. 30m, 2h, 900s); the FF1 closes it after 24h at most'
+  )
   .action(async (action: string, options: { device?: string; pubkey?: string; ttl?: string }) => {
     try {
       const normalizedAction = action.trim().toLowerCase();
@@ -33,7 +36,7 @@ export const sshCommand = new Command('ssh')
       }
 
       let ttlSeconds: number | undefined;
-      if (options.ttl) {
+      if (isEnable && options.ttl) {
         ttlSeconds = parseTtlSeconds(options.ttl);
       }
 
@@ -54,9 +57,14 @@ export const sshCommand = new Command('ssh')
         if (result.device) {
           console.log(chalk.dim(`  Host: ${result.device}`));
         }
-        if (result.response && typeof result.response === 'object') {
-          const expiresAt = result.response.expiresAt as string | undefined;
-          if (expiresAt) {
+        if (isEnable) {
+          // The FF1 always applies an end (24h when none or more was asked);
+          // what it reports is what holds.
+          const { ttlSeconds: applied, expiresAt } = result.response ?? {};
+          if (typeof applied === 'number') {
+            console.log(chalk.dim(`  Closes after: ${applied}s`));
+          }
+          if (typeof expiresAt === 'string' && expiresAt) {
             console.log(chalk.dim(`  Expires: ${expiresAt}`));
           }
         }

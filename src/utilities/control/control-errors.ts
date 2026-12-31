@@ -82,6 +82,9 @@ const HEADLINES: Record<string, string> = {
   not_approved: 'This ff-cli controller has not been approved on the FF1.',
   pending: 'This ff-cli controller is still waiting for approval.',
   permission_denied: 'This command needs owner access, and ff-cli is paired as a controller.',
+  // §5.8: sent only for `ssh enable`, which waits on it and reports the answer itself.
+  confirmation_required: 'The FF1 is waiting for a phone to allow this in the Feral File app.',
+  confirmation_denied: 'A phone said no in the Feral File app.',
   bad_envelope: 'The FF1 could not open the request.',
   bad_signature: 'The FF1 rejected the request signature.',
   locked: 'The FF1 control store is locked (its identity or grants could not be read).',

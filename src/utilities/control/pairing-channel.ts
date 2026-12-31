@@ -2,6 +2,7 @@
  * The pairing channel of owner-initiated registration
  * (ffos docs/ff1-control-v1.md §5.6 step 1): a relay channel named by
  * the random channelId in the controller QR, on which the owner's app sends
+ * its pairing-code nonce (§5.6.5, answered with the controller's reveal) and
  * the sealed registration result.
  *
  * ff-cli only consumes this interface. The relay v2 carrier
@@ -17,16 +18,19 @@
  * anything; the channel carries no authority of its own.
  */
 
+/** PairingMessage is one payload and the relay connection that sent it. */
+export interface PairingMessage {
+  from: string;
+  payload: Uint8Array;
+}
+
 /** PairingChannel is one joined relay pairing channel. */
 export interface PairingChannel {
   readonly channelId: string;
   /** Payloads other connections sent on the channel, in arrival order. */
-  messages(): AsyncIterable<Uint8Array>;
-  /**
-   * Sends on the channel. Optional: the CLI controller only receives the
-   * owner's result, so an adapter for it may leave this out.
-   */
-  send?(bytes: Uint8Array): Promise<void>;
+  messages(): AsyncIterable<PairingMessage>;
+  /** Sends a payload to one connection on the channel (the sender of a message). */
+  send(to: string, bytes: Uint8Array): Promise<void>;
   close(): Promise<void>;
 }
 

@@ -57,6 +57,7 @@ import {
 } from '../../utilities/control/pairing';
 import {
   type PairingChannel,
+  type PairingMessage,
   type PairingChannelOpener,
   PairingTransportUnavailableError,
   pairingChannelOpener,
@@ -64,12 +65,15 @@ import {
 import {
   type PairingMaterial,
   type RegistrationResult,
+  codeNonce,
+  codeReveal,
   controllerQrCtl,
   controllerQrString,
   RegistrationForOtherDeviceError,
   generatePairingMaterial,
   isValidChannelId,
   openRegistration,
+  pairingCode,
 } from '../../utilities/control/registration';
 import {
   type SecureCommandResult,
@@ -382,7 +386,7 @@ async function pairByRegistration(
   if (outcome.status !== 'result') {
     throw new CommandFailure(
       `Pairing was not completed: no owner answered within ${Math.round(options.timeoutMs / 1000)}s.`,
-      `Run \`${pairCommand(deviceLabel(device))}\` to show a new code. It keeps the same controller keys, so an owner who already added ff-cli only needs to scan the new code.`
+      `A code is good for one scan: run \`${pairCommand(deviceLabel(device))}\` to show a new one. It keeps the same controller keys, so an owner who already added ff-cli only needs to scan the new code.`
     );
   }
   const result = outcome.result;
@@ -485,10 +489,13 @@ async function resumePairing(device: PairDevice, deps: PairDeps): Promise<void> 
 
 /**
  * waitForOwner joins the pairing channel, shows the controller QR and waits
- * for a sealed result that passes every §5.6.3 check. Messages that do not
- * open or fail a check are ignored: anyone who saw the QR can write to the
- * channel, and only a verified result ends the wait. The channel is always
- * closed.
+ * for a sealed result that passes every §5.6.3 check. On the way the owner's
+ * app sends its pairing-code nonce (§5.6.5): the first well-formed one fixes
+ * the six digits this QR shows, and it (never another) is answered with the
+ * reveal each time it arrives, because the relay keeps nothing. Messages that
+ * do not open or fail a check are ignored: anyone who saw the QR can write to
+ * the channel, and only a verified result ends the wait. The channel is
+ * always closed.
  */
 async function waitForOwner(
   device: PairDevice,
@@ -537,8 +544,10 @@ async function waitForOwner(
     const wantDev = normalizeDeviceId(device.id);
     const now = deps.nowFn ?? (() => Math.floor(Date.now() / 1000));
     const messages = channel.messages()[Symbol.asyncIterator]();
+    let ownerNonce: string | undefined;
+    let scannedAgain = false;
     for (;;) {
-      let next: IteratorResult<Uint8Array> | null;
+      let next: IteratorResult<PairingMessage> | null;
       try {
         next = await nextOrAbort(messages, signal);
       } catch (error) {
@@ -559,8 +568,38 @@ async function waitForOwner(
           `Run \`${pairCommand(deviceLabel(device))}\` to show a new code.`
         );
       }
+      const { from, payload } = next.value;
+      const na = codeNonce(payload);
+      if (na !== null) {
+        if (ownerNonce === undefined) {
+          ownerNonce = na;
+          console.log(
+            `\nAdd only if the app shows this number: ${chalk.bold(formatCode(pairingCode(material.qr, na, material.nc)))}\n`
+          );
+        }
+        if (na !== ownerNonce && !scannedAgain) {
+          // §5.6.5: a QR is good for one scan, so the app that sent this one
+          // gets no number and nothing can be added from it.
+          scannedAgain = true;
+          console.log(
+            chalk.yellow(
+              `This code was opened a second time, and a code is good for one scan. If the app shows no number, stop this command and run \`${pairCommand(deviceLabel(device))}\` to show a new code.`
+            )
+          );
+        }
+        if (na === ownerNonce) {
+          // Not awaited: the result may be next, and the app asks again
+          // every few seconds until a reveal arrives.
+          channel
+            .send(from, Buffer.from(codeReveal(material.nc), 'utf8'))
+            .catch((error) =>
+              logger.debug(`The pairing code reveal was not delivered: ${(error as Error).message}`)
+            );
+        }
+        continue;
+      }
       try {
-        return { status: 'result', result: openRegistration(material, next.value, wantDev, now()) };
+        return { status: 'result', result: openRegistration(material, payload, wantDev, now()) };
       } catch (error) {
         if (error instanceof RegistrationForOtherDeviceError) {
           // Only a holder of this QR's secret gets this far, normally the
@@ -660,7 +699,7 @@ const CONTROLLER_LINK_BASE = 'https://link.feralfile.com/controller';
  * controllerApprovalLink wraps a pairing payload in the app link an owner can
  * tap or scan with a phone's own camera.
  *
- * The bare `ff1-ctl:1|…` payload only works inside the app's own scanner or
+ * The bare `ff1-ctl:2|…` payload only works inside the app's own scanner or
  * paste field, which the owner has to find first. The link opens the app at
  * Add controller for this Art Computer with the code filled in. Its shape is
  * the app's (ff-app `ff1ControllerCodeLink`): everything rides in the
@@ -670,7 +709,7 @@ const CONTROLLER_LINK_BASE = 'https://link.feralfile.com/controller';
  * app knows it by (`normalizeDeviceId`); the app refuses an id it does not
  * own, so it is left out when it is not a plain device id.
  *
- * @param payload - The `ff1-ctl:1|…` pairing payload
+ * @param payload - The `ff1-ctl:2|…` pairing payload
  * @param deviceId - The FF1's device id (its hostname, e.g. `FF1-8EVTK3RE`)
  * @returns The link
  */
@@ -711,7 +750,7 @@ function showPairingCode(
   );
   console.log(`  ${link}\n`);
   console.log(
-    'In the app, choose Owner to allow ssh and device management, or Can display to only display art, then tap Add.'
+    'The app then shows a six-digit number, and so does this command. In the app, choose Owner to allow ssh and device management, or Can display to only display art, and tap Add only if the two numbers are the same.'
   );
   if (showQr) {
     // An injected presenter (tests, embedders) gets the bare protocol payload,
@@ -943,8 +982,8 @@ function reportEnrollment(device: PairDevice, result: EnrollResult): void {
       console.log(
         chalk.dim(
           role === 'owner'
-            ? 'Owner access covers every command, including ssh and controller management.\n'
-            : 'Controller access covers displaying art and device status. SSH and controller management need an owner grant.\n'
+            ? 'Owner access covers every ff-cli command. Opening SSH also asks a phone that owns the FF1, and other controllers are managed in the Feral File app.\n'
+            : 'Controller access covers displaying art and device status. SSH and device management need an owner grant.\n'
         )
       );
       return;
@@ -1188,7 +1227,7 @@ export async function runControllers(name: string | undefined): Promise<void> {
   if ((res.controllers ?? []).some((row) => row.role === 'display')) {
     console.log(
       chalk.dim(
-        '  display = a Play site (browser) that may only cast to this FF1; `ff-cli device revoke` removes it'
+        '  display = a Play site (browser) that may only cast to this FF1; remove it in the Feral File app'
       )
     );
   }
@@ -1196,26 +1235,40 @@ export async function runControllers(name: string | undefined): Promise<void> {
 }
 
 /**
- * runRevoke is `ff-cli device revoke <ctl> [name]` (owner only). Revoking a
- * ctl that only has a pending request denies that request (§5.5).
+ * runRevoke is `ff-cli device revoke <ctl> [name]`. ff-cli decides nobody's
+ * access but its own (§5.8): the FF1 answers `permission_denied` for any
+ * other ctl, whatever ff-cli's role, and that answer is reported as what it
+ * means. (FF OS from before that rule still revokes for an owner.)
  *
  * @param ctl - controllerId to revoke
  * @param name - Optional device name
+ * @param deps - Transport seams (tests)
  */
-export async function runRevoke(ctl: string, name: string | undefined): Promise<void> {
+export async function runRevoke(
+  ctl: string,
+  name: string | undefined,
+  deps: SecureTransportDeps = {}
+): Promise<void> {
   if (!isThumbprint(ctl)) {
     throw new CommandFailure(
       'Controller ID must be the 43-character ID shown by `ff-cli device controllers`.'
     );
   }
   const device = requirePairableDevice(name);
-  const record = requireEnrolledController(device);
-  const result = await runOwnerCommand(device, record, 'revokeController', { ctl });
+  const record = requireEnrolledController(device, deps.controllerStore);
+  const own = ctl === controllerIdOf(record.keys);
+  const result = await runOwnerCommand(device, record, 'revokeController', { ctl }, deps);
   if (!result.success) {
+    if (!own && result.verified && result.code === 'permission_denied') {
+      throw new CommandFailure(
+        'ff-cli can only remove its own access to an FF1.',
+        `Remove other controllers in the Feral File app (Controllers) on a phone that owns ${deviceLabel(device)}.`
+      );
+    }
     throw ownerFailure(result);
   }
   console.log(chalk.green(`\n✓ Revoked controller ${ctl} on ${deviceLabel(device)}.`));
-  if (ctl === controllerIdOf(record.keys)) {
+  if (own) {
     console.log(chalk.dim('That was this ff-cli. Run `ff-cli device unpair` to delete its keys.'));
   }
   console.log();
@@ -1496,7 +1549,7 @@ export async function runUnpair(
         chalk.yellow(
           `\nDeleted the keys an unfinished pairing with ${deviceLabel(device)} showed. If an owner already added them, the FF1 still lists that controller` +
             (shownCtl
-              ? ` (${shownCtl}): ask an owner to remove it in the Feral File app (Controllers) or with \`ff-cli device revoke ${shownCtl}\`.\n`
+              ? ` (${shownCtl}): ask an owner to remove it in the Feral File app (Controllers).\n`
               : ': ask an owner to remove it in the Feral File app (Controllers).\n')
         )
       );
@@ -1512,7 +1565,7 @@ export async function runUnpair(
     const ctl = controllerIdOf(record.keys);
     console.log(
       chalk.dim(
-        `The FF1 may still list controller ${ctl} until an owner revokes it in the Feral File app or with \`ff-cli device revoke ${ctl}\`.`
+        `The FF1 may still list controller ${ctl} until an owner removes it in the Feral File app (Controllers).`
       )
     );
   }
