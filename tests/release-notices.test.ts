@@ -28,7 +28,7 @@ function fixture(t: import('node:test').TestContext) {
       fetchFn: async (url, init) => {
         requests++;
         assert.ok(init?.signal);
-        if (String(url).includes('registry.npmjs.org')) {
+        if (String(url) === 'https://registry.npmjs.org/@feralfile%2fcli/latest') {
           return Response.json({ version: sources.npm });
         }
         if (!sources.notes) {
