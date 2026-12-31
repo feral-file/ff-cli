@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { encodeRelayFrame } from '../src/utilities/relay-client';
 import {
+  type PairingMessage,
   PairingTransportUnavailableError,
   pairingChannelOpener,
   setPairingChannelOpener,
@@ -56,7 +57,7 @@ async function open(script: (socket: Socket) => void, signal = new AbortControll
   return { channel, socket: socket! };
 }
 
-async function next(iterator: AsyncIterator<Uint8Array>) {
+async function next(iterator: AsyncIterator<PairingMessage>) {
   return iterator.next();
 }
 
@@ -69,9 +70,10 @@ test('joins the pairing channel and keeps a message sent right after hello', asy
   });
   assert.equal(socket.url, `wss://relay.test/v2/channels/${CHANNEL_ID}/connections`);
   assert.equal(channel.channelId, CHANNEL_ID);
-  assert.equal(channel.send, undefined, 'the CLI only receives on the pairing channel');
   const messages = channel.messages()[Symbol.asyncIterator]();
-  assert.deepEqual([...(await next(messages)).value], [1, 2, 3]);
+  const first = (await next(messages)).value;
+  assert.equal(first.from, 'owner');
+  assert.deepEqual([...first.payload], [1, 2, 3]);
   // Receipt credit goes back to the relay before the message is read.
   assert.equal(JSON.parse(socket.sent.at(-1) as string).type, 'ack');
   await channel.close();
@@ -84,8 +86,8 @@ test('messages arrive in order and the iteration ends when the channel closes', 
   const first = next(messages);
   socket.payload('stranger', [9]);
   socket.payload('owner', [7]);
-  assert.deepEqual([...(await first).value], [9]);
-  assert.deepEqual([...(await next(messages)).value], [7]);
+  assert.deepEqual([...(await first).value.payload], [9]);
+  assert.deepEqual([...(await next(messages)).value.payload], [7]);
   const pending = next(messages);
   socket.dispatchEvent(new Event('close'));
   assert.equal((await pending).done, true);
@@ -99,7 +101,28 @@ test('a flood cannot evict a message that is already queued', async () => {
   }
   socket.message('pong');
   const messages = channel.messages()[Symbol.asyncIterator]();
-  assert.deepEqual([...(await next(messages)).value], [1]);
+  assert.deepEqual([...(await next(messages)).value.payload], [1]);
+  await channel.close();
+});
+
+test('send targets one connection with a relay frame, and fails for one that is not there', async () => {
+  // The pairing-code reveal (§5.6.5) goes to the connection that sent the nonce.
+  const { channel, socket } = await open((s) =>
+    s.message(JSON.stringify({ type: 'hello', connectionId: 'cli', peers: ['owner'] }))
+  );
+  const sending = channel.send('owner', new Uint8Array([4, 5]));
+  await new Promise((resolve) => setImmediate(resolve));
+  // A relay frame: a 2-byte header length, the JSON header, then the payload.
+  const frame = socket.sent.at(-1) as Uint8Array;
+  const size = new DataView(frame.buffer, frame.byteOffset).getUint16(0);
+  const header = JSON.parse(Buffer.from(frame.subarray(2, 2 + size)).toString('utf8'));
+  assert.deepEqual(Object.keys(header), ['v', 'id', 'to']);
+  assert.equal(header.v, 2);
+  assert.equal(header.to, 'owner');
+  assert.deepEqual([...frame.subarray(2 + size)], [4, 5]);
+  socket.message(JSON.stringify({ type: 'ack', from: 'owner', id: header.id }));
+  await sending;
+  await assert.rejects(channel.send('stranger', new Uint8Array([1])), /peer unavailable/);
   await channel.close();
 });
 

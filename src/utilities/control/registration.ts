@@ -1,8 +1,8 @@
 /**
  * Owner-initiated registration (ffos docs/ff1-control-v1.md §5.6), the
- * controller side: the `ff1-ctl:1|…` controller QR ff-cli shows, and the
- * sealed registration result an owner's app sends back over the pairing
- * channel.
+ * controller side: the `ff1-ctl:2|…` controller QR ff-cli shows, the pairing
+ * code both sides show (§5.6.5), and the sealed registration result an
+ * owner's app sends back over the pairing channel.
  *
  * The result is the pin source for the device profile (§14.1), so it is
  * checked exactly like the Go reference (control/registration.go
@@ -47,6 +47,7 @@ import {
   ControlFormatError,
   b64uDecode,
   b64uEncode,
+  isB64uOfLength,
   isPlainObject,
   parseStrictJson,
   stringMember,
@@ -55,21 +56,29 @@ import {
 } from './strict-json';
 
 /** CONTROLLER_QR_PREFIX starts every controller QR payload (§5.6.1). */
-export const CONTROLLER_QR_PREFIX = 'ff1-ctl:1|';
+export const CONTROLLER_QR_PREFIX = 'ff1-ctl:2|';
+/** REGISTRATION_SALT_PREFIX stays the version 1 prefix: the derivation did not change (§5.6.2). */
+const REGISTRATION_SALT_PREFIX = 'ff1-ctl:1|';
 /** REGISTRATION_TYPE is the plaintext result's type. */
 export const REGISTRATION_TYPE = 'ff1_controller_registration';
 /** REGISTRATION_SEALED_TYPE is the wire message's type. */
 export const REGISTRATION_SEALED_TYPE = 'ff1_controller_registration_sealed';
+/** CODE_NONCE_TYPE is the owner app's pairing-code message (§5.6.5). */
+export const CODE_NONCE_TYPE = 'ff1_controller_code_nonce';
+/** CODE_REVEAL_TYPE is the controller's answer to it. */
+export const CODE_REVEAL_TYPE = 'ff1_controller_code_reveal';
 
 const REGISTRATION_LABEL = 'ff1-controller-registration/v1';
+const CODE_LABEL = 'ff1-controller-code/v1';
 const PS_LEN = 16;
+const CODE_NONCE_LEN = 16;
 const GCM_IV_LEN = 12;
 const GCM_TAG_LEN = 16;
 const SEC1_POINT_LEN = 65;
 const COORD_LEN = 32;
-// The label is the last of the nine fields after the prefix and may itself
-// contain "|", so the payload is split at most nine times.
-const CONTROLLER_QR_FIELDS = 9;
+// The label is the last of the ten fields after the prefix and may itself
+// contain "|", so the payload is split at most ten times.
+const CONTROLLER_QR_FIELDS = 10;
 const CHANNEL_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_LABEL_CHARS = 64;
 /**
@@ -105,7 +114,7 @@ export function isValidChannelId(channelId: string): boolean {
   return CHANNEL_ID_PATTERN.test(channelId);
 }
 
-/** ControllerQr is a parsed `ff1-ctl:1|…` payload (§5.6.1). */
+/** ControllerQr is a parsed `ff1-ctl:2|…` payload (§5.6.1). */
 export interface ControllerQr {
   channelId: string;
   /** b64u of the 65-byte uncompressed SEC 1 minter public key. */
@@ -114,14 +123,21 @@ export interface ControllerQr {
   enc: PublicJwk;
   /** b64u of the 16-byte pairing secret. */
   ps: string;
+  /** b64u of the first 16 bytes of SHA-256(nc): the commitment to the pairing-code nonce. */
+  cc: string;
   platform: ControlPlatform;
   label: string;
 }
 
-/** PairingMaterial is a QR to show plus the minter private key that opens its result. */
+/**
+ * PairingMaterial is a QR to show plus what only this controller holds: the
+ * minter private key that opens its result, and the pairing-code nonce `nc`
+ * (b64u of 16 bytes) the QR's `cc` commits to.
+ */
 export interface PairingMaterial {
   qr: ControllerQr;
   minter: PrivateJwk;
+  nc: string;
 }
 
 /** RegistrationResult is the verified §5.6.2 plaintext. */
@@ -190,13 +206,14 @@ function parseSec1Point(value: string, what: string): PublicJwk {
 
 /**
  * generatePairingMaterial draws what one pairing attempt shows: a fresh
- * minter key, a 16-byte pairing secret and a random channel ID, bound to the
- * controller keys and label the owner will register.
+ * minter key, a 16-byte pairing secret, a 16-byte pairing-code nonce and a
+ * random channel ID, bound to the controller keys and label the owner will
+ * register.
  *
  * @param keys - Controller keys to register
  * @param label - Label the owner sees (already validated)
  * @param channelId - Pairing channel ID (default: a fresh random UUID)
- * @returns The QR fields and the minter private key
+ * @returns The QR fields, the minter private key and the pairing-code nonce
  */
 export function generatePairingMaterial(
   keys: ControllerKeys,
@@ -204,14 +221,17 @@ export function generatePairingMaterial(
   channelId: string = randomUUID()
 ): PairingMaterial {
   const minter = generatePrivateJwk();
+  const nc = randomBytes(CODE_NONCE_LEN);
   return {
     minter,
+    nc: b64uEncode(nc),
     qr: {
       channelId,
       minterKey: sec1Of(minter),
       sig: publicOf(keys.sig),
       enc: publicOf(keys.enc),
       ps: b64uEncode(randomBytes(PS_LEN)),
+      cc: pairingCommit(nc),
       platform: 'cli',
       label,
     },
@@ -222,7 +242,7 @@ export function generatePairingMaterial(
  * controllerQrString renders the QR payload.
  *
  * @param qr - QR fields
- * @returns `ff1-ctl:1|channelId|minterKey|sig.x|sig.y|enc.x|enc.y|ps|platform|label`
+ * @returns `ff1-ctl:2|channelId|minterKey|sig.x|sig.y|enc.x|enc.y|ps|cc|platform|label`
  */
 export function controllerQrString(qr: ControllerQr): string {
   return (
@@ -235,6 +255,7 @@ export function controllerQrString(qr: ControllerQr): string {
       qr.enc.x,
       qr.enc.y,
       qr.ps,
+      qr.cc,
       qr.platform,
       qr.label,
     ].join('|')
@@ -260,7 +281,7 @@ export function controllerQrCtl(qr: ControllerQr): string {
  */
 export function parseControllerQr(value: string): ControllerQr {
   if (!value.startsWith(CONTROLLER_QR_PREFIX)) {
-    throw new ControlFormatError('not an ff1-ctl:1 payload');
+    throw new ControlFormatError('not an ff1-ctl:2 payload');
   }
   const fields: string[] = [];
   let rest = value.slice(CONTROLLER_QR_PREFIX.length);
@@ -273,7 +294,7 @@ export function parseControllerQr(value: string): ControllerQr {
     rest = rest.slice(cut + 1);
   }
   fields.push(rest);
-  const [channelId, minterKey, sigX, sigY, encX, encY, ps, platform, label] = fields;
+  const [channelId, minterKey, sigX, sigY, encX, encY, ps, cc, platform, label] = fields;
   if (!CHANNEL_ID_PATTERN.test(channelId)) {
     throw new ControlFormatError('controller QR channelId is invalid');
   }
@@ -289,6 +310,9 @@ export function parseControllerQr(value: string): ControllerQr {
   if (psBytes.length !== PS_LEN) {
     throw new ControlFormatError('controller QR ps must be b64u of 16 bytes');
   }
+  if (!isB64uOfLength(cc, CODE_NONCE_LEN)) {
+    throw new ControlFormatError('controller QR cc must be b64u of 16 bytes');
+  }
   if (!(CONTROL_PLATFORMS as readonly string[]).includes(platform)) {
     throw new ControlFormatError('controller QR platform is invalid');
   }
@@ -301,9 +325,70 @@ export function parseControllerQr(value: string): ControllerQr {
     sig,
     enc,
     ps,
+    cc,
     platform: platform as ControlPlatform,
     label,
   };
+}
+
+/** pairingCommit is the QR's `cc` for the controller nonce nc (§5.6.1). */
+function pairingCommit(nc: Uint8Array): string {
+  return b64uEncode(createHash('sha256').update(nc).digest().subarray(0, CODE_NONCE_LEN));
+}
+
+/**
+ * pairingCode is the six digits the controller and the owner's app both show
+ * (§5.6.5), like the Go reference control.PairingCode.
+ *
+ * @param qr - The controller QR as shown
+ * @param na - The owner app's nonce, b64u of 16 bytes
+ * @param nc - The controller's nonce, b64u of 16 bytes
+ * @returns Six decimal digits, zero-padded
+ * @throws {ControlFormatError} When a nonce is not 16 bytes, or nc is not the one the QR commits to
+ */
+export function pairingCode(qr: ControllerQr, na: string, nc: string): string {
+  if (!isB64uOfLength(na, CODE_NONCE_LEN) || !isB64uOfLength(nc, CODE_NONCE_LEN)) {
+    throw new ControlFormatError('pairing nonces must be b64u of 16 bytes');
+  }
+  const commit = Buffer.from(pairingCommit(b64uDecode(nc)), 'utf8');
+  const want = Buffer.from(qr.cc, 'utf8');
+  if (commit.length !== want.length || !timingSafeEqual(commit, want)) {
+    throw new ControlFormatError('pairing nonce does not match the QR');
+  }
+  const digest = createHash('sha256')
+    .update(`${CODE_LABEL}|${controllerQrString(qr)}|${na}|${nc}`, 'utf8')
+    .digest();
+  return String(digest.readUInt32BE(0) % 1_000_000).padStart(6, '0');
+}
+
+/**
+ * codeNonce reads the owner app's pairing-code message (§5.6.5): exactly
+ * `{"v":1,"type":"ff1_controller_code_nonce","na":b64u(16)}`.
+ *
+ * @param wire - A pairing channel message (relay frame payload)
+ * @returns `na`, or null when the message is anything else
+ */
+export function codeNonce(wire: string | Uint8Array): string | null {
+  try {
+    const obj = strictObject(parseStrictJson(wire), ['v', 'type', 'na'], [], 'code nonce');
+    return uintMember(obj, 'v') === 1 &&
+      obj.type === CODE_NONCE_TYPE &&
+      isB64uOfLength(obj.na, CODE_NONCE_LEN)
+      ? obj.na
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * codeReveal is the controller's answer to the owner app's nonce (§5.6.5).
+ *
+ * @param nc - The controller's nonce, b64u of 16 bytes
+ * @returns The message JSON
+ */
+export function codeReveal(nc: string): string {
+  return `{"v":1,"type":${JSON.stringify(CODE_REVEAL_TYPE)},"nc":${JSON.stringify(nc)}}`;
 }
 
 /** registrationKey derives the AES-256-GCM key and AAD of §5.6.2. */
@@ -319,7 +404,7 @@ function registrationKey(
     publicKey: createPublicKey({ key: { ...publicOf(peer) }, format: 'jwk' }),
   });
   const salt = createHash('sha256')
-    .update(CONTROLLER_QR_PREFIX + channelId, 'utf8')
+    .update(REGISTRATION_SALT_PREFIX + channelId, 'utf8')
     .digest();
   const key = Buffer.from(hkdfSync('sha256', z, salt, REGISTRATION_LABEL, 32));
   const aad = Buffer.from(`${REGISTRATION_LABEL}|${channelId}|${minterKey}|${epk}`, 'utf8');

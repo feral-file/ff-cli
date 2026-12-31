@@ -105,7 +105,9 @@ deviceCommand
 
 deviceCommand
   .command('revoke')
-  .description("Revoke a controller's access to an FF1, or deny its pending request (owner only)")
+  .description(
+    'Revoke this ff-cli’s own access to an FF1; other controllers are removed in the Feral File app'
+  )
   .argument('<controller-id>', 'Controller ID shown by `ff-cli device controllers`')
   .argument('[name]', 'Configured device name (uses the default device when omitted)')
   .action(async (ctl: string, name?: string) => {

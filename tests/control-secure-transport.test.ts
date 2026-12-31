@@ -928,6 +928,110 @@ describe('secure sshAccess', () => {
     assert.match(result.details!, /owner role/);
   });
 
+  /** sshWith runs `ssh enable|disable` against a device that answers sshAccess with decide. */
+  async function sshWith(
+    params: { enabled: boolean; publicKey?: string; ttlSeconds?: number },
+    decide: (asked: number) => Record<string, unknown>
+  ) {
+    let asked = 0;
+    const device = fakeDevice((claims) =>
+      claims.cmd === 'sshAccess' ? (decide((asked += 1)) as { ok: boolean }) : { ok: true, res: {} }
+    );
+    const notices: string[] = [];
+    const waits: number[] = [];
+    const result = await sendSshAccessCommand(params, {
+      fetchFn: async (_input, init) => {
+        const answer = device.handle(JSON.parse(String(init?.body)));
+        return json(answer.status, answer.json);
+      },
+      controllerStore: { dir: storeDir },
+      nowFn: () => NOW,
+      waitFn: async (ms) => {
+        waits.push(ms);
+      },
+      noticeFn: (message) => notices.push(message),
+    });
+    return { result, notices, waits, sent: device.seen.filter((c) => c.cmd === 'sshAccess') };
+  }
+
+  const enable = { enabled: true, publicKey: 'ssh-ed25519 AAAA test', ttlSeconds: 60 };
+  const question = { ok: false, code: 'confirmation_required', res: { id: 'q1', expiresAt: 1 } };
+
+  test('enable waits for a phone, sending the identical command until it runs', async () => {
+    // §5.8: same cmd and req, a new ctr and rid each time.
+    enrolledRecord('owner');
+    const { result, notices, waits, sent } = await sshWith(enable, (asked) =>
+      asked < 3
+        ? question
+        : { ok: true, res: { enabled: true, ttlSeconds: 60, expiresAt: '2026-01-01T00:01:00Z' } }
+    );
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual(result.response, {
+      enabled: true,
+      ttlSeconds: 60,
+      expiresAt: '2026-01-01T00:01:00Z',
+    });
+    assert.equal(sent.length, 3);
+    for (const claims of sent) {
+      assert.equal(JSON.stringify(claims.req), JSON.stringify(sent[0].req));
+    }
+    assert.equal(new Set(sent.map((c) => c.ctr)).size, 3);
+    assert.equal(new Set(sent.map((c) => c.rid)).size, 3);
+    assert.deepEqual(waits, [3000, 3000]);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /Feral File app on a phone/);
+  });
+
+  test('enable says when a phone said no', async () => {
+    enrolledRecord('owner');
+    const { result, sent } = await sshWith(enable, (asked) =>
+      asked === 1 ? question : { ok: false, code: 'confirmation_denied' }
+    );
+    assert.equal(result.success, false);
+    assert.equal(result.error, 'A phone said no. SSH was not opened.');
+    assert.equal(sent.length, 2);
+  });
+
+  test('enable gives up when the question has run out', async () => {
+    enrolledRecord('owner');
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => (clock += 61_000);
+    try {
+      const { result, sent } = await sshWith(enable, () => question);
+      assert.equal(result.success, false);
+      assert.match(result.error!, /No phone answered within 5 minutes/);
+      assert.ok(sent.length > 1 && sent.length < 8, String(sent.length));
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  test('an owner ff-cli refused on enable is told both things it can mean', async () => {
+    enrolledRecord('owner');
+    const { result, sent } = await sshWith(enable, () => ({
+      ok: false,
+      code: 'permission_denied',
+    }));
+    assert.equal(result.success, false);
+    assert.match(result.details!, /no phone owns this FF1/);
+    assert.match(result.details!, /no longer has owner access/);
+    assert.match(result.details!, /Feral File app on a phone/);
+    assert.equal(sent.length, 1);
+  });
+
+  test('disable sends exactly {"enabled":false}, whatever else was passed', async () => {
+    // §5.8: for ff-cli any other sshAccess req is treated as opening.
+    enrolledRecord('owner');
+    const { result, sent } = await sshWith(
+      { enabled: false, publicKey: 'ssh-ed25519 AAAA test', ttlSeconds: 60 },
+      () => ({ ok: true, res: { enabled: false } })
+    );
+    assert.equal(result.success, true, result.error);
+    assert.equal(sent.length, 1);
+    assert.equal(JSON.stringify(sent[0].req), '{"enabled":false}');
+  });
+
   test('ssh shows busy without retrying', async () => {
     enrolledRecord('owner');
     const device = fakeDevice((claims) =>

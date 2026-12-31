@@ -6,7 +6,8 @@
  * installRelayPairingChannel when a v2 endpoint is configured.
  *
  * The channel carries no authority: every message is untrusted bytes that
- * registration.ts opens and checks. This adapter only queues them.
+ * registration.ts opens and checks. This adapter only queues them, and sends
+ * the controller's pairing-code reveal (§5.6.5) to the connection that asked.
  *
  * A relay drop ends the pairing wait (no reconnect: a new connection would
  * get a new connection ID the owner's app does not know); `device pair` says
@@ -25,6 +26,7 @@ import { MAX_PAIR_TIMEOUT_MS } from './pairing';
 import {
   type PairingChannel,
   type PairingChannelOpener,
+  type PairingMessage,
   setPairingChannelOpener,
 } from './pairing-channel';
 import { isValidChannelId } from './registration';
@@ -49,13 +51,13 @@ type SocketFactory = (url: string) => WebSocket;
  * MessageQueue is a single-consumer async iterable of channel payloads that
  * ends when the channel closes.
  */
-class MessageQueue implements AsyncIterable<Uint8Array> {
-  private items: Uint8Array[] = [];
-  private waiter?: (result: IteratorResult<Uint8Array>) => void;
+class MessageQueue implements AsyncIterable<PairingMessage> {
+  private items: PairingMessage[] = [];
+  private waiter?: (result: IteratorResult<PairingMessage>) => void;
   private ended = false;
 
   /** push queues one payload, or hands it to a waiting reader. */
-  push(item: Uint8Array): void {
+  push(item: PairingMessage): void {
     if (this.ended) {
       return;
     }
@@ -80,7 +82,7 @@ class MessageQueue implements AsyncIterable<Uint8Array> {
     }
   }
 
-  [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+  [Symbol.asyncIterator](): AsyncIterator<PairingMessage> {
     return {
       next: () => {
         const item = this.items.shift();
@@ -127,7 +129,7 @@ export function relayPairingChannelOpener(
     );
     const queue = new MessageQueue();
     // The frame payload is a view into the relay frame; keep a private copy.
-    channel.onPayload = (_from, payload) => queue.push(payload.slice());
+    channel.onPayload = (from, payload) => queue.push({ from, payload: payload.slice() });
     channel.onClose = () => queue.end();
     const onAbort = () => channel.close(new Error('Pairing cancelled'));
     signal.addEventListener('abort', onAbort, { once: true });
@@ -141,7 +143,7 @@ export function relayPairingChannelOpener(
   };
 }
 
-/** pairingChannel exposes a joined TemporaryChannel as a receive-only PairingChannel. */
+/** pairingChannel exposes a joined TemporaryChannel as a PairingChannel. */
 function pairingChannel(
   channel: TemporaryChannel,
   queue: MessageQueue,
@@ -150,6 +152,7 @@ function pairingChannel(
   return {
     channelId: channel.channelId,
     messages: () => queue,
+    send: (to, bytes) => channel.send(to, bytes),
     close: async () => {
       detach();
       channel.close();

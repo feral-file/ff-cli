@@ -19,6 +19,15 @@
  * `permission_denied`, mapped to "needs an owner grant". No topic header is
  * sent on that path: the signed envelope is the proof.
  *
+ * Phone confirmation (ffos docs/ff1-control-v1.md §5.8): ff-cli's keys are a
+ * file any program of its user can copy, so the FF1 opens SSH for ff-cli only
+ * after a phone owner said yes to exactly that request. It answers
+ * `confirmation_required` and keeps the question for 5 minutes; ff-cli sends
+ * the identical command again every few seconds until it runs, a phone says
+ * no (`confirmation_denied`), or the question has run out. On an FF1 with no
+ * phone owner the answer is `permission_denied`. Closing SSH asks nobody, and
+ * only a `req` of exactly `{"enabled":false}` is closing.
+ *
  * LAN control (feral-file#3551): `sshAccess` is owner tier on every route, so
  * FF OS with LAN control refuses a plaintext one with 403
  * `enrollment_required`, also before the FF1 has an owner (`legacy`). Only
@@ -44,6 +53,13 @@ import {
 
 /** FF1_TOPIC_HEADER is the LAN cast header that carries the relayer topic proof. */
 export const FF1_TOPIC_HEADER = 'X-FF1-Topic';
+
+/** SSH_MAX_TTL_SECONDS is the longest an FF1 keeps SSH open (§5.8), sent when no `--ttl` is given. */
+const SSH_MAX_TTL_SECONDS = 7 * 86400;
+/** SSH_CONFIRM_POLL_MS is the pause before the same command is sent again (§5.8). */
+const SSH_CONFIRM_POLL_MS = 3_000;
+/** SSH_CONFIRM_TIMEOUT_MS is how long a phone has to answer: the life of the FF1's question. */
+const SSH_CONFIRM_TIMEOUT_MS = 5 * 60_000;
 
 /** TOPIC_REQUIRED_CODE is the device error code for a missing or wrong topic proof. */
 const TOPIC_REQUIRED_CODE = 'topic_required';
@@ -75,6 +91,10 @@ export interface SshAccessDependencies {
   controllerStore?: ControllerStoreOptions;
   /** Unix-seconds clock for secure requests (tests). */
   nowFn?: () => number;
+  /** Pause between asks while a phone decides (tests). */
+  waitFn?: (ms: number) => Promise<void>;
+  /** Where "waiting for a phone" is printed (tests); defaults to the terminal. */
+  noticeFn?: (message: string) => void;
 }
 
 /**
@@ -127,6 +147,8 @@ export async function sendSshAccessCommand(
       getTopicIdFn: overrides.getTopicIdFn,
       controllerStore: overrides.controllerStore,
       nowFn: overrides.nowFn,
+      waitFn: overrides.waitFn,
+      noticeFn: overrides.noticeFn,
     };
 
     const compatibility = await assertFF1CommandCompatibility(device, 'sshAccess', {
@@ -163,7 +185,9 @@ export async function sendSshAccessCommand(
 
 /**
  * sendSshAccessSecurely sends `sshAccess` as a secure envelope over the LAN
- * (no retry and no relayer fallback, matching the plaintext path).
+ * (no retry and no relayer fallback, matching the plaintext path). While the
+ * FF1 answers `confirmation_required` it sends the same command again (same
+ * `req`, a new counter) until a phone answered or the question ran out (§5.8).
  *
  * @param device - Device with a controller record
  * @param record - Enrolled controller record
@@ -177,19 +201,63 @@ async function sendSshAccessSecurely(
   request: Record<string, unknown>,
   deps: SecureTransportDeps
 ): Promise<SshAccessResult> {
-  const result = await runSecureCommand(
-    {
-      device: device as FF1Device & { id: string },
-      record,
-      cmd: 'sshAccess',
-      req: request,
-      relayerFallback: false,
-      retry: false,
-    },
-    deps
-  );
+  const label = device.name || device.id || device.host;
+  const wait = deps.waitFn ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const send = () =>
+    runSecureCommand(
+      {
+        device: device as FF1Device & { id: string },
+        record,
+        cmd: 'sshAccess',
+        req: request,
+        relayerFallback: false,
+        retry: false,
+      },
+      deps
+    );
+  let result = await send();
+  // Only a verified reply is the FF1's question; a public error is anyone's.
+  const asked = () => result.verified === true && result.code === 'confirmation_required';
+  if (asked()) {
+    (deps.noticeFn ?? logger.always)(
+      `Waiting for a phone: open the Feral File app on a phone that owns ${label} and allow SSH there. Keep this command running.`
+    );
+    for (const end = Date.now() + SSH_CONFIRM_TIMEOUT_MS; asked(); result = await send()) {
+      if (Date.now() >= end) {
+        return {
+          success: false,
+          error: 'No phone answered within 5 minutes. SSH was not opened.',
+          details: 'Run the command again to ask once more.',
+        };
+      }
+      await wait(SSH_CONFIRM_POLL_MS);
+    }
+  }
   if (!result.success) {
     logger.error(`SSH access request failed: ${result.error}`);
+    if (result.verified && result.code === 'confirmation_denied') {
+      return {
+        success: false,
+        error: 'A phone said no. SSH was not opened.',
+        details: 'You can ask again in a minute.',
+      };
+    }
+    // §5.8: an owner ff-cli is refused where no phone could be asked. The
+    // saved role may be stale (an owner made it a controller since), and
+    // the answer does not say which.
+    if (
+      result.verified &&
+      result.code === 'permission_denied' &&
+      request.enabled === true &&
+      record.role === 'owner'
+    ) {
+      return {
+        success: false,
+        error: `ff-cli may not open SSH on ${label}.`,
+        details:
+          'Either no phone owns this FF1, so nobody can allow it, or ff-cli no longer has owner access here. In the Feral File app on a phone that owns it, open Phones and computers: give ff-cli full control again, or set the FF1 up from the phone first.',
+      };
+    }
     return { success: false, error: result.error, details: result.details };
   }
   logger.info('SSH access command succeeded');
@@ -237,19 +305,26 @@ function buildSshAccessHeaders(device: FF1Device, topicId: string | null): Recor
   return headers;
 }
 
-/** buildSshAccessBody returns the `sshAccess` cast body. */
+/**
+ * buildSshAccessBody returns the `sshAccess` cast body. Closing is exactly
+ * `{"enabled":false}`: for ff-cli the FF1 treats every other request as
+ * opening, which needs a phone's yes (§5.8).
+ */
 function buildSshAccessBody(
   enabled: boolean,
   publicKey: string | undefined,
   ttlSeconds: number | undefined
 ): { command: 'sshAccess'; request: Record<string, unknown> } {
   const request: Record<string, unknown> = { enabled };
+  if (!enabled) {
+    return { command: 'sshAccess', request };
+  }
   if (publicKey && publicKey.trim()) {
     request.publicKey = publicKey.trim();
   }
-  if (typeof ttlSeconds === 'number') {
-    request.ttlSeconds = ttlSeconds;
-  }
+  // Always a duration: FF OS from before the 7-day bound leaves SSH open
+  // with no end when none is given, and cuts a longer one to its own limit.
+  request.ttlSeconds = typeof ttlSeconds === 'number' ? ttlSeconds : SSH_MAX_TTL_SECONDS;
   return { command: 'sshAccess', request };
 }
 

@@ -1,0 +1,67 @@
+{
+  "name": "controller-link",
+  "kind": "controllerLink",
+  "description": "https://link.feralfile.com/controller#[d=<deviceId>&]c=<pct(payload)> (§5.6.1.1). Values are percent-encoded as ECMAScript encodeURIComponent and decoded once; c then parses under §5.6.1. builds are the exact links a client renders.",
+  "cases": [
+    {
+      "description": "Untargeted.",
+      "link": "https://link.feralfile.com/controller#c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger"
+    },
+    {
+      "description": "Targeted.",
+      "link": "https://link.feralfile.com/controller#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "FF1-8EVTK3RE"
+    },
+    {
+      "description": "A hard label survives exactly one decode.",
+      "link": "https://link.feralfile.com/controller#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7C50%25%20%7C%20%2541%20a%26b%3Dc%3Fd%23e%20%C3%A9%20%E7%8E%8B%20%F0%9F%8E%A8",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|50% | %41 a&b=c?d#e é 王 🎨",
+      "deviceId": "FF1-8EVTK3RE"
+    },
+    {
+      "description": "A query before the fragment is ignored.",
+      "link": "https://link.feralfile.com/controller?utm_source=chat#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "FF1-8EVTK3RE"
+    },
+    {
+      "description": "A slash before the fragment is allowed.",
+      "link": "https://link.feralfile.com/controller/#c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger"
+    },
+    {
+      "description": "Anything after a raw ? in the fragment is ignored.",
+      "link": "https://link.feralfile.com/controller#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger?utm_source=chat",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "FF1-8EVTK3RE"
+    }
+  ],
+  "builds": [
+    {
+      "description": "No device: the controller started from none.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "",
+      "link": "https://link.feralfile.com/controller#c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger"
+    },
+    {
+      "description": "Started from a device: d names it.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "FF1-8EVTK3RE",
+      "link": "https://link.feralfile.com/controller#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger"
+    },
+    {
+      "description": "A hard label, every value percent-encoded once.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|50% | %41 a&b=c?d#e é 王 🎨",
+      "deviceId": "FF1-8EVTK3RE",
+      "link": "https://link.feralfile.com/controller#d=FF1-8EVTK3RE&c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7C50%25%20%7C%20%2541%20a%26b%3Dc%3Fd%23e%20%C3%A9%20%E7%8E%8B%20%F0%9F%8E%A8"
+    },
+    {
+      "description": "A device id outside the hostname shape is left out, not written.",
+      "qr": "ff1-ctl:2|7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9|BKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY|sXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k|LDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg|v4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g|L_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk|DKGaaktvRLMK0QPPdvtL_g|-1wc1fueCKLioWshOrctSA|other|Stranger",
+      "deviceId": "FF1 A/b",
+      "link": "https://link.feralfile.com/controller#c=ff1-ctl%3A2%7C7b0d6e4a-2f51-4c8e-9a43-a48fcc56c5d9%7CBKPkQNZYTuUJegdV7CUkLmlhJOFYP5HtrFgyQ0zRdH9TmxGdF3qrhlvwLYIUYsoNSie_yZbFhPEuW8AYj-3fnpY%7CsXGZrXnWLFvKOrRY_-GqMHExtwH_30xLBFC54u6A67k%7CLDeOvUQyvO0Dz9_-sScFFr6zm3aN07LPxz8kRpI_DQg%7Cv4Ix8k1W_PVXPvGxKNDbQ8zJ6roWKFIVTwzZYwD-z1g%7CL_JV6u33ftKNz3GLr9Ii9TyDFx1QgiUBkyQVCu2RgCk%7CDKGaaktvRLMK0QPPdvtL_g%7C-1wc1fueCKLioWshOrctSA%7Cother%7CStranger"
+    }
+  ]
+}

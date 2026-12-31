@@ -1,24 +1,28 @@
 /**
  * Owner-initiated registration conformance (ffos docs/ff1-control-v1.md
- * §5.6, §12): every controllerQR and registration vector in
+ * §5.6, §12): every controllerQR, controllerCode and registration vector in
  * tests/fixtures/ff1-control-v1 against src/utilities/control/registration.ts.
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { parsePrivateJwk, parsePublicJwk } from '../src/utilities/control/jwk';
 import {
   type PairingMaterial,
+  codeNonce,
+  codeReveal,
   controllerQrCtl,
   controllerQrString,
   generatePairingMaterial,
   openRegistration,
+  pairingCode,
   parseControllerQr,
   sealRegistration,
 } from '../src/utilities/control/registration';
-import { b64uDecode, toPlainJson } from '../src/utilities/control/strict-json';
+import { b64uDecode, b64uEncode, toPlainJson } from '../src/utilities/control/strict-json';
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'ff1-control-v1');
 
@@ -31,8 +35,17 @@ interface QrCase {
   sig?: string;
   enc?: string;
   ps?: string;
+  cc?: string;
   platform?: string;
   label?: string;
+}
+
+interface CodeCase {
+  description: string;
+  qr: string;
+  na: string;
+  nc: string;
+  code?: string;
 }
 
 interface RegistrationVector {
@@ -59,7 +72,8 @@ function load<T extends { kind: string }>(dir: string, kind: string): T[] {
 }
 
 function materialOf(v: RegistrationVector): PairingMaterial {
-  return { qr: parseControllerQr(v.qr), minter: parsePrivateJwk(v.minterKey) };
+  // The vectors open a result; the pairing-code nonce plays no part in that.
+  return { qr: parseControllerQr(v.qr), minter: parsePrivateJwk(v.minterKey), nc: '' };
 }
 
 describe('controller QR (§5.6.1)', () => {
@@ -79,6 +93,7 @@ describe('controller QR (§5.6.1)', () => {
       assert.deepEqual(qr.sig, parsePublicJwk(JSON.parse(c.sig!)));
       assert.deepEqual(qr.enc, parsePublicJwk(JSON.parse(c.enc!)));
       assert.equal(qr.ps, c.ps);
+      assert.equal(qr.cc, c.cc);
       assert.equal(qr.platform, c.platform);
       assert.equal(qr.label, c.label);
       assert.equal(controllerQrCtl(qr), c.ctl);
@@ -101,9 +116,64 @@ describe('controller QR (§5.6.1)', () => {
     assert.deepEqual(parseControllerQr(controllerQrString(a.qr)), a.qr);
     assert.equal(a.qr.platform, 'cli');
     assert.equal(b64uDecode(a.qr.ps).length, 16);
+    // cc commits to the nonce only this controller holds (§5.6.1).
+    assert.equal(
+      a.qr.cc,
+      b64uEncode(createHash('sha256').update(b64uDecode(a.nc)).digest().subarray(0, 16))
+    );
+    assert.equal(b64uDecode(a.nc).length, 16);
+    assert.notEqual(a.nc, b.nc);
     assert.notEqual(a.qr.ps, b.qr.ps);
     assert.notEqual(a.qr.channelId, b.qr.channelId);
     assert.notEqual(a.qr.minterKey, b.qr.minterKey);
+  });
+});
+
+describe('pairing code (§5.6.5)', () => {
+  const [positive] = load<{ kind: string; cases: CodeCase[] }>('positive', 'controllerCode');
+  const [negative] = load<{ kind: string; cases: CodeCase[] }>('negative', 'controllerCode');
+
+  test('both vectors are present', () => {
+    assert.ok(positive && positive.cases.length > 0);
+    assert.ok(negative && negative.cases.length > 0);
+  });
+
+  for (const c of positive?.cases ?? []) {
+    test(`shows the code: ${c.description}`, () => {
+      assert.equal(pairingCode(parseControllerQr(c.qr), c.na, c.nc), c.code);
+    });
+  }
+
+  for (const c of negative?.cases ?? []) {
+    test(`shows no code: ${c.description}`, () => {
+      assert.throws(() => pairingCode(parseControllerQr(c.qr), c.na, c.nc));
+    });
+  }
+
+  test('the owner nonce message is exactly its three members', () => {
+    const na = positive.cases[0].na;
+    const message = `{"v":1,"type":"ff1_controller_code_nonce","na":"${na}"}`;
+    assert.equal(codeNonce(message), na);
+    assert.equal(codeNonce(Buffer.from(message, 'utf8')), na);
+    for (const bad of [
+      `{"v":2,"type":"ff1_controller_code_nonce","na":"${na}"}`,
+      `{"v":1,"type":"ff1_controller_code_reveal","na":"${na}"}`,
+      `{"v":1,"type":"ff1_controller_code_nonce","na":"${na}","nc":"${na}"}`,
+      `{"v":1,"type":"ff1_controller_code_nonce","na":"${na}","na":"${na}"}`,
+      `{"v":1,"type":"ff1_controller_code_nonce","na":"${na.slice(0, 20)}"}`,
+      `{"v":1,"type":"ff1_controller_code_nonce","na":"${na}="}`,
+      '{"v":1,"type":"ff1_controller_code_nonce","na":16}',
+      '{"v":1,"type":"ff1_controller_code_nonce"}',
+      '[]',
+      'not json',
+    ]) {
+      assert.equal(codeNonce(bad), null, bad);
+    }
+  });
+
+  test('the reveal is exactly its three members, in order', () => {
+    const nc = positive.cases[0].nc;
+    assert.equal(codeReveal(nc), `{"v":1,"type":"ff1_controller_code_reveal","nc":"${nc}"}`);
   });
 });
 

@@ -40,15 +40,18 @@ import {
 import {
   type PairingChannel,
   type PairingChannelOpener,
+  type PairingMessage,
   setPairingChannelOpener,
 } from '../src/utilities/control/pairing-channel';
 import {
   type ControllerQr,
   controllerQrCtl,
   generatePairingMaterial,
+  pairingCode,
   parseControllerQr,
   sealRegistration,
 } from '../src/utilities/control/registration';
+import { isB64uOfLength, parseStrictJson } from '../src/utilities/control/strict-json';
 import {
   CommandFailure,
   type PairDeps,
@@ -60,6 +63,7 @@ import {
   parseLabel,
   parseTimeoutMs,
   runPair,
+  runRevoke,
   runUnpair,
   storeRelayerTopic,
 } from '../src/commands/helpers/device-control';
@@ -120,15 +124,28 @@ async function captureLog(fn: () => Promise<unknown>): Promise<string> {
 /** FakeChannel is an in-memory pairing channel the test writes into. */
 class FakeChannel implements PairingChannel {
   closed = false;
-  private readonly queue: Uint8Array[] = [];
+  /** What the controller sent, as [recipient, text]. */
+  readonly sent: Array<[string, string]> = [];
+  /** Called with each thing the controller sends (the owner's app reading the channel). */
+  onSend?: (to: string, text: string) => void;
+  private readonly queue: PairingMessage[] = [];
   private ended = false;
   private wake: (() => void) | null = null;
 
   constructor(readonly channelId: string) {}
 
-  push(message: string | Uint8Array): void {
-    this.queue.push(typeof message === 'string' ? Buffer.from(message, 'utf8') : message);
+  push(message: string | Uint8Array, from = 'owner'): void {
+    this.queue.push({
+      from,
+      payload: typeof message === 'string' ? Buffer.from(message, 'utf8') : message,
+    });
     this.wake?.();
+  }
+
+  async send(to: string, bytes: Uint8Array): Promise<void> {
+    const text = Buffer.from(bytes).toString('utf8');
+    this.sent.push([to, text]);
+    this.onSend?.(to, text);
   }
 
   end(): void {
@@ -136,7 +153,7 @@ class FakeChannel implements PairingChannel {
     this.wake?.();
   }
 
-  async *messages(): AsyncIterable<Uint8Array> {
+  async *messages(): AsyncIterable<PairingMessage> {
     for (;;) {
       const next = this.queue.shift();
       if (next) {
@@ -309,6 +326,71 @@ describe('device pair (owner-initiated registration)', () => {
       world.fake.seen.map((c) => c.op),
       ['enroll']
     );
+  });
+
+  test('the first owner nonce fixes the number; only it is answered, each time it comes', async () => {
+    // §5.6.5: the relay keeps nothing, so the app asks again until a reveal
+    // arrives; another nonce is another scan, and a code is good for one.
+    const na = 'tkvHlf7MSy_It5SfTfO0Nw';
+    const other = 'uU-NrY0ihJab7m5Kmkk5Lw';
+    const nonce = (value: string) => `{"v":1,"type":"ff1_controller_code_nonce","na":"${value}"}`;
+    let shown: ControllerQr | undefined;
+    let reveals = 0;
+    const world = ownerWorld((qr, channel, registered) => {
+      shown = qr;
+      channel.onSend = () => {
+        reveals += 1;
+        if (reveals === 2) {
+          approve()(qr, channel, registered);
+        }
+      };
+      // Ignored: not exactly the three members, a short nonce, another type, not JSON.
+      channel.push(`{"v":1,"type":"ff1_controller_code_nonce","na":"${na}","x":1}`);
+      channel.push(nonce('tkvHlf7MSy_It5SfTfO0'));
+      channel.push(`{"v":1,"type":"ff1_controller_code_reveal","nc":"${na}"}`);
+      channel.push('not json');
+      channel.push(nonce(na), 'phone-1');
+      channel.push(nonce(other), 'phone-2');
+      channel.push(nonce(other), 'phone-2');
+      channel.push(nonce(na), 'phone-1b');
+    });
+    const output = await captureLog(() => pairDevice(device, options, world.deps));
+
+    const sent = world.channels[0].sent;
+    assert.deepEqual(
+      sent.map(([to]) => to),
+      ['phone-1', 'phone-1b']
+    );
+    assert.equal(sent[0][1], sent[1][1]);
+    const reveal = parseStrictJson(sent[0][1]) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(reveal), ['v', 'type', 'nc']);
+    assert.equal(reveal.v, 1);
+    assert.equal(reveal.type, 'ff1_controller_code_reveal');
+    assert.ok(isB64uOfLength(reveal.nc, 16));
+    // The number is the one the app computes from the QR, its nonce and the
+    // reveal, and the reveal is the one the QR committed to.
+    const code = pairingCode(shown!, na, reveal.nc as string);
+    assert.ok(
+      output.includes(
+        `Add only if the app shows this number: ${code.slice(0, 3)} ${code.slice(3)}`
+      ),
+      output
+    );
+    assert.equal(output.split('Add only if the app shows this number').length - 1, 1);
+    assert.equal(output.split('opened a second time').length - 1, 1);
+    assert.equal(loadController(DEVICE_ID, { dir: storeDir })!.role, 'controller');
+  });
+
+  test('a reveal that cannot be sent does not end the wait for the result', async () => {
+    const world = ownerWorld((qr, channel, registered) => {
+      channel.send = async () => {
+        throw new Error('Pairing peer unavailable');
+      };
+      channel.push('{"v":1,"type":"ff1_controller_code_nonce","na":"tkvHlf7MSy_It5SfTfO0Nw"}');
+      approve()(qr, channel, registered);
+    });
+    await pairDevice(device, options, world.deps);
+    assert.equal(loadController(DEVICE_ID, { dir: storeDir })!.role, 'controller');
   });
 
   test('an interrupted pairing retries with the same keys; success consumes them', async () => {
@@ -1353,7 +1435,40 @@ describe('unpair', () => {
     );
     assert.equal(fs.existsSync(file), false);
     assert.match(output, /If an owner already added them/);
-    assert.ok(output.includes(`ff-cli device revoke ${shown}`));
+    assert.ok(output.includes(shown));
+    assert.match(output, /remove it in the Feral File app/);
+    assert.doesNotMatch(output, /ff-cli device revoke/);
+  });
+
+  test('revoke of another controller says where that is done; its own still works', async () => {
+    // §5.8: ff-cli decides nobody's access but its own, whatever its role.
+    const record = loadController(DEVICE_ID)!;
+    const ctl = controllerIdOf(record.keys);
+    const other = keys.controllers.controller.ctl as string;
+    const fake = new FakeFF1(
+      { dev: DEVICE_ID, gen: keys.device.gen, sig: keys.device.sig, enc: keys.device.enc },
+      { [ctl]: { kty: 'EC', crv: 'P-256', x: record.keys.sig.x, y: record.keys.sig.y } },
+      (claims) =>
+        (claims.req as { ctl: string }).ctl === ctl
+          ? { ok: true, res: {} }
+          : { ok: false, code: 'permission_denied' }
+    );
+    const deps = {
+      fetchFn: (async (_input, init) => {
+        const a = fake.handle(JSON.parse(String(init?.body)));
+        return json(a.status, a.json);
+      }) as typeof fetch,
+      getTopicIdFn: () => null,
+      waitFn: async () => {},
+    };
+    await assert.rejects(runRevoke(other, 'Office', deps), (error: CommandFailure) => {
+      assert.match(error.message, /only remove its own access/);
+      assert.match(error.details!, /Feral File app/);
+      return true;
+    });
+    const output = await captureLog(() => runRevoke(ctl, 'Office', deps));
+    assert.match(output, /Revoked controller/);
+    assert.match(output, /That was this ff-cli/);
   });
 
   test('sends a sealed self-revoke, then deletes the keys', async () => {

@@ -1,15 +1,27 @@
 /**
  * The pairing link `device pair` prints is the app link the Feral File app
  * opens at Add controller (ff-app `ff1ControllerCodeLink`). An owner taps it
- * or scans it with a phone's own camera; the bare `ff1-ctl:1|…` payload only
+ * or scans it with a phone's own camera; the bare `ff1-ctl:2|…` payload only
  * works inside the app's scanner, which the owner has to find first.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import { controllerApprovalLink, qrFits, waitLabel } from '../src/commands/helpers/device-control';
 import { DEFAULT_PAIR_TIMEOUT_MS, MAX_PAIR_TIMEOUT_MS } from '../src/utilities/control/pairing';
 
-const PAYLOAD = 'ff1-ctl:1|27408f00-140d-46bc-8cc2-666e6a0e5c3e|BDpY_-|cli|sean & co #1';
+const PAYLOAD = 'ff1-ctl:2|27408f00-140d-46bc-8cc2-666e6a0e5c3e|BDpY_-|cli|sean & co #1';
+
+/** The links a client renders, from the shared controller-link vector (§5.6.1.1). */
+const builds = (
+  JSON.parse(
+    readFileSync(
+      path.join(__dirname, 'fixtures', 'ff1-control-v1', 'positive', 'controller-link.json'),
+      'utf8'
+    )
+  ) as { builds: Array<{ description: string; qr: string; deviceId: string; link: string }> }
+).builds;
 
 describe('controllerApprovalLink', () => {
   test('puts the device and the encoded payload in the fragment', () => {
@@ -37,6 +49,16 @@ describe('controllerApprovalLink', () => {
     const link = controllerApprovalLink(PAYLOAD, ' ff1-nfzmnqsp ');
     assert.ok(link.startsWith('https://link.feralfile.com/controller#d=FF1-NFZMNQSP&c='));
   });
+
+  test('the shared vector has link builds', () => {
+    assert.ok(builds.length > 0);
+  });
+
+  for (const build of builds) {
+    test(`renders the shared vector's link: ${build.description}`, () => {
+      assert.equal(controllerApprovalLink(build.qr, build.deviceId), build.link);
+    });
+  }
 
   test('omits a device id the app would refuse, so the owner picks instead', () => {
     const link = controllerApprovalLink(PAYLOAD, 'not a device id!');
