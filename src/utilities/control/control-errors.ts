@@ -136,7 +136,7 @@ export function describeControlCode(code: string, deviceLabel: string): ControlF
 function followUp(code: string, pair: string): string | undefined {
   switch (code) {
     case 'permission_denied':
-      return 'Ask an owner to give this controller the owner role in the Feral File app (Controllers), or run the command from an owner device.';
+      return 'Ask an owner to give this controller the owner role in the Feral File app (Phones and computers), or run the command from an owner device.';
     case 'bad_envelope':
     case 'bad_signature':
       // Public errors are unauthenticated: anyone on the path can send one

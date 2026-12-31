@@ -1262,7 +1262,7 @@ export async function runRevoke(
     if (!own && result.verified && result.code === 'permission_denied') {
       throw new CommandFailure(
         'ff-cli can only remove its own access to an FF1.',
-        `Remove other controllers in the Feral File app (Controllers) on a phone that owns ${deviceLabel(device)}.`
+        `Remove other controllers in the Feral File app (Phones and computers) on a phone that owns ${deviceLabel(device)}.`
       );
     }
     throw ownerFailure(result);
@@ -1549,8 +1549,8 @@ export async function runUnpair(
         chalk.yellow(
           `\nDeleted the keys an unfinished pairing with ${deviceLabel(device)} showed. If an owner already added them, the FF1 still lists that controller` +
             (shownCtl
-              ? ` (${shownCtl}): ask an owner to remove it in the Feral File app (Controllers).\n`
-              : ': ask an owner to remove it in the Feral File app (Controllers).\n')
+              ? ` (${shownCtl}): ask an owner to remove it in the Feral File app (Phones and computers).\n`
+              : ': ask an owner to remove it in the Feral File app (Phones and computers).\n')
         )
       );
       return;
@@ -1565,7 +1565,7 @@ export async function runUnpair(
     const ctl = controllerIdOf(record.keys);
     console.log(
       chalk.dim(
-        `The FF1 may still list controller ${ctl} until an owner removes it in the Feral File app (Controllers).`
+        `The FF1 may still list controller ${ctl} until an owner removes it in the Feral File app (Phones and computers).`
       )
     );
   }

@@ -255,7 +255,7 @@ async function sendSshAccessSecurely(
         success: false,
         error: `ff-cli may not open SSH on ${label}.`,
         details:
-          'Either no phone owns this FF1, so nobody can allow it, or ff-cli no longer has owner access here. In the Feral File app on a phone that owns it, check Controllers: give ff-cli full control again, or set the FF1 up from the phone first.',
+          'Either no phone owns this FF1, so nobody can allow it, or ff-cli no longer has owner access here. In the Feral File app on a phone that owns it, open Phones and computers: give ff-cli full control again, or set the FF1 up from the phone first.',
       };
     }
     return { success: false, error: result.error, details: result.details };
