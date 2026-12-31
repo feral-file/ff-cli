@@ -127,7 +127,7 @@ function parseVersion(value: unknown): [number, number, number] | null {
 }
 
 /** isBelow reports installed < floor; false when either does not parse (fail open). */
-function isBelow(installed: string, floor: unknown): boolean {
+export function isBelow(installed: string, floor: unknown): boolean {
   const have = parseVersion(installed);
   const need = parseVersion(floor);
   if (!have || !need) {
