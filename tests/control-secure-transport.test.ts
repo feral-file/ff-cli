@@ -1007,14 +1007,15 @@ describe('secure sshAccess', () => {
     }
   });
 
-  test('an owner ff-cli refused on enable is told that no phone owns the FF1', async () => {
+  test('an owner ff-cli refused on enable is told both things it can mean', async () => {
     enrolledRecord('owner');
     const { result, sent } = await sshWith(enable, () => ({
       ok: false,
       code: 'permission_denied',
     }));
     assert.equal(result.success, false);
-    assert.match(result.error!, /no phone owns this FF1/);
+    assert.match(result.details!, /no phone owns this FF1/);
+    assert.match(result.details!, /no longer has owner access/);
     assert.match(result.details!, /Feral File app on a phone/);
     assert.equal(sent.length, 1);
   });

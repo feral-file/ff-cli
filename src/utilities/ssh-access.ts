@@ -54,6 +54,8 @@ import {
 /** FF1_TOPIC_HEADER is the LAN cast header that carries the relayer topic proof. */
 export const FF1_TOPIC_HEADER = 'X-FF1-Topic';
 
+/** SSH_MAX_TTL_SECONDS is the longest an FF1 keeps SSH open (§5.8), sent when no `--ttl` is given. */
+const SSH_MAX_TTL_SECONDS = 7 * 86400;
 /** SSH_CONFIRM_POLL_MS is the pause before the same command is sent again (§5.8). */
 const SSH_CONFIRM_POLL_MS = 3_000;
 /** SSH_CONFIRM_TIMEOUT_MS is how long a phone has to answer: the life of the FF1's question. */
@@ -240,7 +242,9 @@ async function sendSshAccessSecurely(
         details: 'You can ask again in a minute.',
       };
     }
-    // §5.8: an owner ff-cli is refused only where no phone could be asked.
+    // §5.8: an owner ff-cli is refused where no phone could be asked. The
+    // saved role may be stale (an owner made it a controller since), and
+    // the answer does not say which.
     if (
       result.verified &&
       result.code === 'permission_denied' &&
@@ -249,9 +253,9 @@ async function sendSshAccessSecurely(
     ) {
       return {
         success: false,
-        error: `ff-cli may not open SSH on ${label}: no phone owns this FF1, so nobody can allow it.`,
+        error: `ff-cli may not open SSH on ${label}.`,
         details:
-          'An FF1 opens SSH for ff-cli only after a phone that owns it said yes. Set this FF1 up as owner in the Feral File app on a phone, then try again.',
+          'Either no phone owns this FF1, so nobody can allow it, or ff-cli no longer has owner access here. In the Feral File app on a phone that owns it, check Controllers: give ff-cli full control again, or set the FF1 up from the phone first.',
       };
     }
     return { success: false, error: result.error, details: result.details };
@@ -318,9 +322,9 @@ function buildSshAccessBody(
   if (publicKey && publicKey.trim()) {
     request.publicKey = publicKey.trim();
   }
-  if (typeof ttlSeconds === 'number') {
-    request.ttlSeconds = ttlSeconds;
-  }
+  // Always a duration: FF OS from before the 7-day bound leaves SSH open
+  // with no end when none is given, and cuts a longer one to its own limit.
+  request.ttlSeconds = typeof ttlSeconds === 'number' ? ttlSeconds : SSH_MAX_TTL_SECONDS;
   return { command: 'sshAccess', request };
 }
 
