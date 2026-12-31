@@ -104,7 +104,7 @@ Feeds use signature-based authorization (no API key). When multiple feeds are co
 - **`ssh <enable|disable>`** (`-d`, `--pubkey <path>`, `--ttl <duration>`)
   - Manages temporary support SSH on port 22 (LAN only, FF OS ≥ `1.0.9`). Requires an **owner** grant on secure-control FF OS (paired topic on claimed legacy FF OS).
   - On FF OS with phone confirmation, `ssh enable` also needs a yes from a phone that owns the FF1: ff-cli prints that it is waiting, the owner allows it in the Feral File app, and the command finishes (it waits up to 5 minutes; a no ends it). An FF1 that no phone owns refuses `ssh enable` from ff-cli. `ssh disable` asks nobody.
-  - SSH always closes again: after `--ttl`, or after 24 hours when `--ttl` is omitted or longer. The command prints the time the FF1 applied.
+  - SSH always closes again: after `--ttl`, or after 7 days when `--ttl` is omitted or longer. The command prints the time the FF1 applied.
   - Persistent owner SSH on port 2222 over Tailscale is separate (`feral-tailscale`); see [OWNER_TAILSCALE.md](https://github.com/feral-file/ffos/blob/36e25cec84505271a7232d6936bb46a19fab5cfd/docs/OWNER_TAILSCALE.md). Disabling support SSH does not revoke persistent owner access.
 - **`report`** (`--message`, `--file`, `--email`, `-d`, `--dry-run`)
   - Files a private report to Feral File support and prints `Support [<id>]` (refuses any report containing the configured signing key).

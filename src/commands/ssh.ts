@@ -13,7 +13,7 @@ export const sshCommand = new Command('ssh')
   .option('--pubkey <path>', 'SSH public key file (required for enable)')
   .option(
     '--ttl <duration>',
-    'Close SSH again after this long (e.g. 30m, 2h, 900s); the FF1 closes it after 24h at most'
+    'Close SSH again after this long (e.g. 30m, 2h, 900s); the FF1 closes it after 7 days at most'
   )
   .action(async (action: string, options: { device?: string; pubkey?: string; ttl?: string }) => {
     try {
@@ -58,7 +58,7 @@ export const sshCommand = new Command('ssh')
           console.log(chalk.dim(`  Host: ${result.device}`));
         }
         if (isEnable) {
-          // The FF1 always applies an end (24h when none or more was asked);
+          // The FF1 always applies an end (7 days when none or more was asked);
           // what it reports is what holds.
           const { ttlSeconds: applied, expiresAt } = result.response ?? {};
           if (typeof applied === 'number') {
